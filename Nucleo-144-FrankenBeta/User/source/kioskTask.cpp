@@ -117,8 +117,6 @@ void Kiosk::runHSM(uint32_t curTime){
         case EventManager::Event::TRANSITION_STANDBY:   _nextState = Kiosk::ST_STANDBY;    break;
         case EventManager::Event::TRANSITION_OFFLINE:
           _temperatureControlOff();
-          // Carry the bean slide position into ready.
-          _preserveBeanSlide = true;
           _nextState = Kiosk::ST_READY;
           break;
         case EventManager::Event::TRANSITION_ERROR:     _nextState = Kiosk::ST_ERROR;      break;
@@ -178,13 +176,7 @@ void Kiosk::runHSM(uint32_t curTime){
         case EventManager::Event::TRANSITION_ERROR:     _nextState = Kiosk::ST_ERROR;      break;
         default: break;
       }
-
-      if( _forceRoastEntry )
-      {
-        this->enterRoastFromPreheat();
-        _nextState = Kiosk::ST_ROAST;
-      }
-
+      
       if (_nextState != _currentState){
         this->_ST_Preheat->run(EventManager::Event::STATE_FINISHED, curTime);
       }
@@ -437,6 +429,8 @@ void Kiosk::StInitializeEntryState(){
   // Ensure the bean load mechanism is closed
   _beanLoad->execOK(BeanGate::CLOSE);
 
+  // Ensure the Bean Drop door is closed
+  // if using SR1 main board, use more logic
   if ( Config::sr1Bd() ){
     // _bluCoolingTrayStepperGate->execOK(BluCoolingTray::INIT);
     // _bluCoolingTrayStepperGate->runStateMachine();
@@ -452,6 +446,14 @@ void Kiosk::StInitializeEntryState(){
       }
     }
 
+    if ( _beanSlideStepperGate->getState() == StepperGate::GateState::UNKNOWN ){
+      _beanSlideStepperGate->execOK(StepperGate::OPEN_FAST);
+      // check status in state machine and close after opening
+      // this minimizes unecceary collision
+    }
+    else {
+      _beanSlideStepperGate->execOK(StepperGate::CLOSE);
+    }
   }
 };
 
@@ -463,14 +465,16 @@ void Kiosk::StInitializeMainTick(){
 
         if( not Config::ctlBoard() ){
           for( int i = 0; i < TempSensor::NUM_TEMP_INPUTS; i++){
-            uint8_t device, channel;
-            Adam::deviceChannel(uint8_t(i), device, channel);
-            const char *strName = _tempSensor[TempSensor::Name(i)]->tcString();
-            g_sysMon->printf("%d:%-d: %s\r", device, channel, strName + strspn(strName, " ") );
+            if( _tempSensor[TempSensor::Name(i)] != nullptr ){
+              uint8_t device, channel;
+              Adam::deviceChannel(uint8_t(i), device, channel);
+              const char *strName = _tempSensor[TempSensor::Name(i)]->tcString();
+              g_sysMon->printf("%d:%-d: %s\r", device, channel, strName + strspn(strName, " ") );
+            }
           }
         }else{
           for( int i = 0; i < TempSensor::SIZE_TEMP_ARRAY; i++){
-            if( _tempSensor[TempSensor::Name(i)]->tcExists() )
+            if( _tempSensor[TempSensor::Name(i)] != nullptr && _tempSensor[TempSensor::Name(i)]->tcExists() )
             {
               const char *strName = _tempSensor[TempSensor::Name(i)]->tcString();
               int id {0}, version {0};
@@ -511,7 +515,7 @@ void Kiosk::StInitializeMainTick(){
   if (  (_stateTick >= (1+16))
     ){
       _osInitialize = true;
-      setIdleConditions(false);
+      setIdleConditions();
       Offline_Event();
   }
 }
@@ -613,38 +617,12 @@ void Kiosk::StReadyMainTick(){
 
 }
 
-void Kiosk::enterRoastFromPreheat(){
-  g_sysMon->printf("Entering roast now\r");
-
-  /* OPEN while the gate is CLOSING only reverses that move. Clear CLOSING so the bypass opens fully. */
-  if( _heaterBypassStepperGate
-      && _heaterBypassStepperGate->getState() == StepperGate::GateState::CLOSING )
-  {
-    _heaterBypassStepperGate->setState(StepperGate::GateState::UNKNOWN);
-  }
-  _bypass->goToPosition(_bypass->openPos());
-  _inletPID->setAltSensor(nullptr);
-  _inletPID->clearIntegrator();
-  _inletPID->setEnable(true);
-  _airController->targetControl(TargetMode::Normal, _inletPID->getOutput());
-  _heater->setHeaterState(Heater::HeaterState::On);
-
-  _roastDrumBusy = true;
-  _displayMaxDeltaT();
-  _roastLimiter->setTempSensor(_roastTempSensor);
-  phDone();
-}
-
 void Kiosk::StRoastEntryState(){
      logVersion();
         // Restore the default Mixer max temperature since we set different
         // values during preheat
         _roastLimiter->setMaxDutyCycle(Constants::mainBlowerMaxRoastBeanLoadPWM(Config::id()));
-
         _roastLimiter->setMinDutyCycle(Constants::mainBlowerMinRoastPWM(Config::id()));
-
-        _airController->setMaxDutyCycle(Constants::airControllerRoastMaxDutyCycle(Config::id()));
-
         _roastLimiter->setMaxTarget(_roastLimiter->getMaxDefaultTemp() );
         _roastLimiter->outOffset(0);
         _roastLimiter->clear();
@@ -689,8 +667,6 @@ void Kiosk::StRoastEntryState(){
         }
 
         _drumTempInflection->reset();
-
-        
 }
 
 void Kiosk::StRoastMainTick(){
@@ -711,9 +687,13 @@ void Kiosk::StRoastMainTick(){
   //
   // Manage bean load
   //
-  /* Keep the roast-ready bypass position (open / drum path). Closing it
-     for bean load dumps the inlet heat that catch-up just built. */
-  if ( 1 == _stateTick && Config::pyraHW() )
+  if( 0 == _stateTick )
+  {
+    // close the bypass to prepare for bean load
+    // Initialize the bean load state variables and begin loading beans to drum
+    _bypass->goToPosition( _bypass->closedPos() );
+
+  }else if ( 1 == _stateTick && Config::pyraHW() )
   {
     _beanLoadComplete = false;
     if( !(Kiosk::RoasterHotTest & _testMode) )
@@ -727,6 +707,7 @@ void Kiosk::StRoastMainTick(){
     // Issue the cmd to close the bean load lead, hopefully beans are completely dropped
     _beanLoadComplete = true;
     _beanLoad->execOK(BeanGate::CLOSE_UNCONDITIONAL);
+    _bypass->goToPosition( _bypass->openPos() );
   }
   
   _roastLimiter->negativeIerr(true);
@@ -743,7 +724,6 @@ void Kiosk::StRoastMainTick(){
         // _roastLimiter->clear();
         _roastLimiter->clearIntegrator();
         _roastLimiter->setMaxDutyCycle(Constants::mainBlowerMaxRoastPWM(Config::id()));
-        _airController->setMaxDutyCycle(Constants::airControllerRoastMaxDutyCycle(Config::id()));
       }
     }
     _lastRoastSetPoint = roastSetPoint;
@@ -798,11 +778,9 @@ void Kiosk::StRoastMainTick(){
     bool roastComplete = false;
 
     bool roastTimeComplete = _roaster->roastDone();
-    // Disabled during PID calibration testing - temp overshoot is expected/acceptable for now
-    bool roastTempComplete = false;
-    // bool roastTempComplete = _terminateRoastOnTemperature
-    //                         && not _roastCurveInitialFalling
-    //                         && (beanTemp > _finalRoastTemp);
+    bool roastTempComplete = _terminateRoastOnTemperature
+                            && not _roastCurveInitialFalling
+                            && (beanTemp > _finalRoastTemp);
 
     // Only print completion status once
     if(not _roastSuspended){
@@ -855,7 +833,6 @@ void Kiosk::StRoastMainTick(){
     if( roastComplete && not _roastSuspended){
       _coolRequestPending = false;
       g_sysMon->printf(" terminated roast\r");
-      _mainBlower->setSpeed(Constants::COOL_ENTRY_MAIN_BLOWER_PWM(Config::id()), true);
       if( testModeActive(BatchRoastingTest) ){
         coolStart();
         _roastDirectToPreheat = true;
@@ -874,6 +851,11 @@ void Kiosk::StRoastMainTick(){
   // Only enabled when nvStore Int_FlowReversalCompCoolerBlowerSpeed is non zero 
   // triggered when the front bean temp exceeds 375F
   //
+  // RFW-789 limit main blower when beans are above 420. Hot beans become light and can be
+  // carried into the air path
+  if( _roastCurveRising && beanTemp >= Units::degFtoC(420)){
+    _roastLimiter->setMaxDutyCycle(Constants::mainBlowerLimitedRoastPWM(Config::id()));
+  }
   bool flowReversalCompensationEnabled = _coolerBlower->getFlowReversalCompPwm() > 0;
 
   if( flowReversalCompensationEnabled ){
@@ -1177,11 +1159,11 @@ void Kiosk::constructLog(){
   _logItemList->add(new Logger<const char*>("Bkt",     [&]() -> const char* { return _bucketIsPresent ? (_bucketIsPresent->logic()?"N":"P") : "N";}));
   _logItemList->add(new Logger<const char*>("Chf",     [&]() -> const char* { return _chaffCanIsPresent ? (_chaffCanIsPresent->logic()?"N":"P") : "N";}));
   _logItemList->add(new Logger<int>        ("MbPct",   [&]() -> int         { return int(_hwPwm[HwPwm::MAIN_BLOWER]->getTarget());} ));
-  _logItemList->add(new Logger<int>        ("MbHz",    [&]() -> int         { return _mainBlowerBldcDriver ? 3 * _mainBlowerBldcDriver->getMeasuredSpeed() : 0;} ));
+  _logItemList->add(new Logger<int>        ("MbHz",    [&]() -> int         { return _mainBlowerBldcDriver ? _mainBlowerBldcDriver->getMeasuredSpeed() : 0;} ));
   _logItemList->add(new Logger<int>        ("ExstPct", [&]() -> int         { return _coolerBlower ? _coolerBlower->getSetSpeed() : 0;} ));
   _logItemList->add(new Logger<int>        ("ExstRPM", [&]() -> int         { return _coolerBldc ? 3 * _coolerBldc->getMeasuredSpeed() : 0;} ));
   _logItemList->add(new Logger<int>        ("Exs2RPM", [&]() -> int         { return _coolerBldcTwo ? 3 * _coolerBldcTwo->getMeasuredSpeed() : 0;} ));
-  _logItemList->add(new Logger<float>      ("CoolTgt", [&]() -> float       { return _inletPID->getOutput(); } ));
+  _logItemList->add(new Logger<float>      ("CoolTgt", [&]() -> float       { return Units::fDegCtoF(_ST_Cool->getCoolingTargetTempC()); } ));
   _logItemList->add(new Logger<float>      ("HtrVrms", [&]() -> float       { return _acVoltage->vIn(); } ));
   _logItemList->add(new Logger<float>      ("HtrIrms", [&]() -> float       { return _acVoltage->acInputCurrent(); } ));
   _logItemList->add(new Logger<int>        ("iF",      [&]() -> int         { return int(_roastCurveInitialFalling) * 99;} ));
@@ -1366,7 +1348,7 @@ Kiosk::_temperatureControlOff(){
 }
 
 void
-Kiosk::setIdleConditions(bool closeBeanDrop){
+Kiosk::setIdleConditions(){
   // 
   // This initializes to idle resources that must not be controlled by beanCool()
   g_sysMon->printf("Kiosk::setIdleConditions()\r");
@@ -1376,8 +1358,8 @@ Kiosk::setIdleConditions(bool closeBeanDrop){
   if(_drumAgitator != nullptr){ _drumAgitator->setState(Motor::Off); }
 
   if(_mainBlower != nullptr){ _mainBlower->setState(Motor::On, true, Constants::VFD_FREQ_READY(Config::id()) ); }
-  // Close the bean drop. Init passes false so the bean slide stays where it is.
-  if(closeBeanDrop && _beanDrop != nullptr){ _beanDrop->execOK(BeanGate::CLOSE); }
+  // Close the bean drop
+  if(_beanDrop != nullptr){ _beanDrop->execOK(BeanGate::CLOSE); }
 
   // Set the bean management hardware to closed (load, drop, exit)
   if(_beanLoad != nullptr){ _beanLoad->execOK(BeanGate::CLOSE); }

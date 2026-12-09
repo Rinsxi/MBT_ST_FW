@@ -107,14 +107,11 @@ Kiosk::ASTpreheat()
 {
   if( Kiosk::ST_PREHEAT == _currentState ){
 
-    
-    /* A hot drum on a manual roast-to-cool was latching this alarm and
-       shutting the drum down, which left the Blu exit closed. */
-    static bool clearedPreheatOverheat = false;
-    if( !clearedPreheatOverheat ){
-      g_sysMon->clearEventUnconditional(EventID::PreheatOverheat);
-      clearedPreheatOverheat = true;
-    }
+    bool failTimeout = false;
+    bool failOverheat = Units::degFtoC(Constants::maxSafePreheatDrumF(Config::id())) < _roastLimiter->tempC()
+                && (not unlimitedPreheatTime() );
+
+    g_sysMon->event( MsgType::AST, EventID::PreheatOverheat,  failOverheat,                               0 );
     // g_sysMon->event( MsgType::AST, EventID::MainBlowerVFD,    not _mainBlower->isMotorHealthy(), 0 );
 
     // clear bean cooling alarms if active
@@ -125,22 +122,12 @@ Kiosk::ASTpreheat()
     if( _tray->getStatus() == CoolingTray::Present ){
       g_sysMon->event( MsgType::AST, EventID::TrayNotPresent , false ,  0 );
     }
-    bool const genericHold = _genericPreheat || not _roaster->roastCurveValid();
-    int const timeoutS = genericHold
-        ? Constants::genericPreheatTimeout_s(Config::id())
-        : Constants::preheatTimeoutMax_s(Config::id());
-    _preheatTimeoutDownS = unlimitedPreheatTime() ? 0 : (timeoutS - _stateTick);
-    if( _preheatTimeoutDownS < 0 )
-    {
-      _preheatTimeoutDownS = 0;
-    }
-
-    if( genericHold )
-    {
-      bool const failTimeout = not unlimitedPreheatTime()
-            && ( _preheatTimeoutDownS <= 0 );
-      g_sysMon->event( MsgType::AST, EventID::PreheatTimeoutMax,  failTimeout, 0 );
-    }
+    _preheatTimeoutDownS = unlimitedPreheatTime() ? 0 : (Constants::preheatTimeoutMax_s(Config::id()) - _stateTick);
+      
+    // Timeout
+    failTimeout = not unlimitedPreheatTime()
+          && ( _preheatTimeoutDownS <= 0 );
+    g_sysMon->event( MsgType::AST, EventID::PreheatTimeoutMax,  failTimeout, 0 );
 
     if(roastReady()){
       g_sysMon->event( MsgType::AST, EventID::RoastCurve,       not _roaster->roastCurveValid(),          0 );
@@ -149,10 +136,7 @@ Kiosk::ASTpreheat()
                                                              && ( _beanLoad->hopperPresent()),            0 );
       g_sysMon->event( MsgType::AST, EventID::UnlimitedPreheat, unlimitedPreheatTime(),                   0 );
 
-      if( not genericHold )
-      {
-        _preheatTimeoutDownS = unlimitedPreheatTime() ? 0 : (Constants::preheatTimeout_s(Config::id()) - (_stateTick - _stateTickAtRoastReady));
-      }
+      _preheatTimeoutDownS = unlimitedPreheatTime() ? 0 : (Constants::preheatTimeout_s(Config::id()) - (_stateTick - _stateTickAtRoastReady));
       
       // Tray full status check should always return false since that is a condition for entering roast ready
       // this check goes here to clear the alarm condition
@@ -170,9 +154,9 @@ Kiosk::ASTpreheat()
       g_sysMon->event( MsgType::AST, EventID::TrayFull, trayFull,  0 );
 
       // Timeout
-      // failTimeout = not unlimitedPreheatTime()
-      //       && ( _preheatTimeoutDownS <= 0 );
-      // g_sysMon->event( MsgType::AST, EventID::PreheatTimeout, failTimeout, 0 );
+      failTimeout = not unlimitedPreheatTime()
+            && ( _preheatTimeoutDownS <= 0 );
+      g_sysMon->event( MsgType::AST, EventID::PreheatTimeout, failTimeout, 0 );
     }
 
     if( preheatStatus() == Kiosk::TrayProblem )
@@ -195,10 +179,10 @@ Kiosk::ASTbeanLocation()
     && Constants::drumEmptyAlarmTickS(Config::id()) == _stateTick
     )
   {
-    // if( !(Kiosk::RoasterHotTest & _testMode )){
-    //     g_sysMon->event( MsgType::AST, EventID::DrumEmpty, SysMonResult::Fail ,Units::deltaCtoF(_beanFrFallingDiffC) );
-    //     _beanLoad->setBeanHopperStatusUnknown(true); // in case ball valve is stuck, declare hopper fill status unknown
-    // }
+    if( !(Kiosk::RoasterHotTest & _testMode )){
+        g_sysMon->event( MsgType::AST, EventID::DrumEmpty, SysMonResult::Fail ,Units::deltaCtoF(_beanFrFallingDiffC) );
+        _beanLoad->setBeanHopperStatusUnknown(true); // in case ball valve is stuck, declare hopper fill status unknown
+    }
   }
 
   // wait until we are in coolState and all the beans have dropped into the tray

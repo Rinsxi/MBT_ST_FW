@@ -10,7 +10,7 @@
 #include "systemMonitor.h"
 #include "coolingTray.h"
 
-class BluCoolingTray: public BluExitStepperGate {
+class BluCoolingTray: public StepperGate {
   public:
     BluCoolingTray(DRV8462_StepperDriver * motor_driver, 
                    GPIO_TypeDef  *        positionSensorPort, 
@@ -19,7 +19,13 @@ class BluCoolingTray: public BluExitStepperGate {
                    uint16_t               trayPresentPin,  
                    EventManager  *        TopLevelEventQueue,
                    SystemMonitor *        SysMon,            
-                   CoolingTray   *        TrayLatchAndFillStatus ) : BluExitStepperGate(motor_driver){
+                   CoolingTray   *        TrayLatchAndFillStatus ) : StepperGate(motor_driver){
+
+      _stepMode           = DRV8462StepMode::MicroStep4;
+      _openSpeedTarget    = 1000.0;
+      _closeSpeedTarget   = _openSpeedTarget;
+      _accelTarget        = 3000.0;
+      _currentLimitTarget = 70.0;
 
       _optoSensorPinPort   = positionSensorPort;
       _optoSensorPinNumber = positionSensorNumber;
@@ -36,6 +42,13 @@ class BluCoolingTray: public BluExitStepperGate {
      
       _lastSensorStatus = HAL_GPIO_ReadPin(_optoSensorPinPort, _optoSensorPinNumber);
 
+      if (_motor_driver){
+        _motor_driver->setStepsPerRevolution(400 * 10); //10:1 gear ratio, 400 steps per half rev
+        _motor_driver->setAccelerationEnabled(false);
+      }
+      
+  
+    
   };
 
   bool getSensorStatus(){
@@ -75,63 +88,6 @@ class BluCoolingTray: public BluExitStepperGate {
   bool runStateMachine(){
 
     if (!_motor_driver) return false;
-
-    // BTO/BTC queue a lead-screw move. Start it before the present-switch check.
-    // That switch forces NOT_PRESENT and disables the driver, which cancelled
-    // the old manual open and close the same way it cancelled the shake.
-    if (this->manualRequestPending()) {
-      if (this->exitCycleActive() || this->levelShakeActive()) {
-        if (_systemMonitor) {
-          _systemMonitor->printf(MsgType::INFO, "BLU tray manual move ignored, exit or shake in progress\r\n");
-        }
-        this->clearManualRequest();
-      } else {
-        bool opening = this->manualOpenRequested();
-        _levelShakeRequested = false;
-        _bluTrayStatus = BluTrayStatus::NotReady;
-        // READY is ignored by selfTest. IDLE would let selfTest start a sensor
-        // search and steal the motor when the manual move finished.
-        _bluTrayState = BluTrayState::READY;
-        _stateEntry = false;
-        if (_systemMonitor) {
-          _systemMonitor->printf(MsgType::INFO, opening
-            ? "BLU tray manual open\r\n"
-            : "BLU tray manual close\r\n");
-        }
-        this->startRequestedManualMove();
-      }
-    }
-
-    if (_levelShakeRequested && this->manualMoveActive()) {
-      _levelShakeRequested = false;
-      if (_systemMonitor) {
-        _systemMonitor->printf(MsgType::INFO, "BLU tray level shake ignored during manual open or close\r\n");
-      }
-    }
-
-    if (this->pollExitCycle()) {
-      return true;
-    }
-
-    if (this->pollManualMove()) {
-      return true;
-    }
-
-    // Start before the present-switch check. That switch forces NOT_PRESENT and
-    // disables the driver, which was cancelling the shake.
-    if (_levelShakeRequested && !this->levelShakeActive() && !this->exitCycleActive() && !this->manualMoveActive()) {
-      this->startLevelShake();
-      if (this->levelShakeActive()) {
-        _levelShakeRequested = false;
-        if (_systemMonitor) {
-          _systemMonitor->printf(MsgType::INFO, "BLU tray leveling beans\r\n");
-        }
-      }
-    }
-
-    if (this->pollLevelShake()) {
-      return true;
-    }
 
     autoSelfTest();
 
@@ -287,12 +243,18 @@ class BluCoolingTray: public BluExitStepperGate {
         if (_stateEntry){
           _motor_driver->chip_wake();
           _motor_driver->setCurrentPositionInSteps(0);
-          _motor_driver->disableDriver();
+          _motor_driver->setTargetPositionInSteps(1);
+          _motor_driver->setCurrentPercent(this->_idleHoldingCurrent);
+          _motor_driver->processMovement();
 
           if ( _lastCommand == commands::EXIT ){
             _externalEventQueue->emitEvent(EventManager::Event::BLU_COOLING_TRAY_EXIT);
+            _motor_driver->disableDriver();
           }
-          else if ( _lastCommand != commands::NONE ){
+          else if ( _lastCommand == commands::NONE ){ 
+            _motor_driver->disableDriver();
+          }
+          else {
             _nextState = BluTrayState::READY;
           }
 
@@ -305,7 +267,7 @@ class BluCoolingTray: public BluExitStepperGate {
       case BluTrayState::READY:
         if (_stateEntry){
           _bluTrayStatus = BluTrayStatus::Ready;
-          _motor_driver->disableDriver();
+          _motor_driver->enableDriver();
         }
 
         // RFW-854 now that we are using an offset from the sensor position, we can no longer detect this fault condition
@@ -352,34 +314,26 @@ class BluCoolingTray: public BluExitStepperGate {
       return false;
     }
 
-    /* RoastFailedToReachTarget and MainBlowerEffortWarning stay latched.
-       They do not hold the tray closed. */
+    if (g_sysMon->isEventFailDetected( EventID::RoastFailedToReachTarget,  EventSeverity::AllMask )){
+      _systemMonitor->printf(MsgType::INFO, "AutoCollector bean exit command blocked due to prior roast tracking failure, check tray for underroasted beans and clear alarm to continue \r\n");
+      return false;
+    }
     // if (_bluTrayStatus != BluTrayStatus::HomeNotReady && _bluTrayStatus != BluTrayStatus::Ready ){
     //   _systemMonitor->printf(MsgType::INFO, "Exit beans called but cooling tray is not in ready position, consider running wake_tray_motor \r");
     //   return false;
     // }
 
-    _systemMonitor->printf(MsgType::INFO, "BLU exit opening BluExitStepperGate\r\n");
+    _systemMonitor->printf(MsgType::INFO, "Executing Autocollector bean exit sequence\r\n");
 
+    
     _bluTrayStatus = BluTrayStatus::NotReady;
-    _bluTrayState = BluTrayState::IDLE;
-    _stateEntry = false;
+    _bluTrayState = BluTrayState::RETURN_TO_SENSOR_HOME;
+    _stateEntry = true;
     _lastCommand = commands::EXIT;
-    this->startExitCycle();
-    return true;
-  }
-
-  // Queue a level shake. The tray state machine starts it on its next pass.
-  bool levelBeans(){
-    if (!_motor_driver) {
-      return false;
-    }
-    _levelShakeRequested = true;
     return true;
   }
 
   bool goToHomePosition(){
-    this->releaseManualMove();
     _bluTrayStatus = BluTrayStatus::NotReady;
     if (_motor_driver){
       _motor_driver->enableDriver();
@@ -393,19 +347,12 @@ class BluCoolingTray: public BluExitStepperGate {
   }
    
   void openManually(){
-    _bluTrayStatus = BluTrayStatus::NotReady;
-    this->requestManualOpen();
+    _bluTrayState = BluTrayState::MANUAL_OPEN;
+    _stateEntry = true;
+    _lastCommand = commands::OPEN_MANUAL;
   }
 
   void closeManually(){
-    _bluTrayStatus = BluTrayStatus::NotReady;
-    this->requestManualClose();
-  }
-
-  // Sensor search used by STHO so a new home offset is applied.
-  // BTC uses closeManually(), which returns along the lead screw to step 0.
-  void closeToSensorHome(){
-    this->releaseManualMove();
     _bluTrayStatus = BluTrayStatus::NotReady;
     if (_motor_driver){
       _motor_driver->enableDriver();
@@ -417,9 +364,6 @@ class BluCoolingTray: public BluExitStepperGate {
 
 
   void selfTest(){
-    if (this->manualMoveActive()) {
-      return;
-    }
     if( _trayFillStatus->getStatus() != CoolingTray::PresentFull ){
       if( _bluTrayState == BluTrayState::IDLE || _bluTrayState == BluTrayState::ERROR ){
         _bluTrayStatus = BluTrayStatus::NotReady;
@@ -502,6 +446,7 @@ class BluCoolingTray: public BluExitStepperGate {
     CoolingTray * _trayFillStatus;
 
     static const int  _defaultHomeOffset         {0};
+    const float       _idleHoldingCurrent        {35.0};
 
     int getHomeOffsetStepTarget(){
       int32_t homeOffset = _defaultHomeOffset;
@@ -511,7 +456,6 @@ class BluCoolingTray: public BluExitStepperGate {
 
   private:
 
-    bool           _levelShakeRequested      {false};
     bool           _trayPresent              {false};
     bool           _stateEntry               {true};
     bool           _stateExit                {false};

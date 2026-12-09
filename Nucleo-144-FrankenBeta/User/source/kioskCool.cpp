@@ -36,13 +36,6 @@ Kiosk::coolStart(){
   // state machine can continue to shutdown
 
   g_sysMon->printf("coolStart()\r");
-  /* Drop a latched PreheatOverheat once so a manual roast-to-cool
-     cannot keep the Blu exit closed. */
-  static bool clearedPreheatOverheat = false;
-  if( !clearedPreheatOverheat ){
-    g_sysMon->clearEventUnconditional(EventID::PreheatOverheat);
-    clearedPreheatOverheat = true;
-  }
 
   if(false){
     _temperatureControlOff();
@@ -75,7 +68,7 @@ Kiosk::coolStart(){
   _beanLoad->execOK(BeanGate::CLOSE);
   _beanDrop->coolTick(0);
 
-  _mainBlower->setSpeed(Constants::COOL_ENTRY_MAIN_BLOWER_PWM(Config::id()), true);
+  _mainBlower->setSpeed(Constants::CO_START_VFD_PWM(Config::id()), true);
 
   // Now that cooler blower is powered with heater power, must be sure it is on.
   _heater->setHeaterState( not Config::pyraHW() ? Heater::HeaterState::On : Heater::HeaterState::Off );
@@ -309,8 +302,8 @@ Kiosk::passiveCoolDrum()
   /* setting bypass to closed position, this corresponds to the drum being actively bypassed */
   _bypass->goToPosition( _bypass->closedPos() );
 
-  /*  Blower On at the same full speed used to enter cool */
-  _mainBlower->setSpeed(Constants::COOL_ENTRY_MAIN_BLOWER_PWM(Config::id()), false);
+  /*  Blower On */
+  _mainBlower->setSpeed(Constants::COOL_IN_DRUM_BLOWER_PWM(), false);
 
   /* Reverse Drum agitator direction */
   _drumAgitator->setDirection(Motor::State::Reverse);

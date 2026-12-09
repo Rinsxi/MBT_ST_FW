@@ -161,6 +161,11 @@ class I2CBus : public Subsystem {
     // If we instantiate the bus to probe it, but don't find anything,
     // then we can use this to remove it while leaving the object.
     void notPreset(){ ssPresent(false); };
+
+    // A reset can leave a slave mid-byte, holding SDA low. Clock SCL until
+    // SDA rises (nine clocks maximum), then generate a stop. No-op when
+    // both lines are already high.
+    void releaseBus();
   private:
 
     I2C_HandleTypeDef *_handle;

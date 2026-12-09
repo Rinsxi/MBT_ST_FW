@@ -6,12 +6,10 @@
 // Created: 2024-02-08
 // ---------------------------------------------------------------------------
 //
-#pragma once
+#pragma once 
 
 #include "Motor-DRV8711.h"
 #include "motorSimple.h"
-#include "hwPwm.h"
-#include "constants.h"
 
 class DrumAgitatorStepper : public MotorSimple {
 
@@ -40,7 +38,7 @@ public:
     NUM_OF_STATES
   };
 
-  DrumAgitatorStepper( DRV8711_StepperDriver * motor_driver , ISense resistorVal, HwPwm * stepPwm);
+  DrumAgitatorStepper( DRV8711_StepperDriver * motor_driver , ISense resistorVal, uint32_t timerBasePeriod);
   Status initialize() override;
 
   Status setState(const State state, const int speed = 0 ) override;
@@ -64,15 +62,7 @@ public:
   void checkErrorStates();
   bool motorActive(void);
 
-  void setMotorParams(uint16_t maxPowerPct, uint8_t stallThreshold, uint32_t period, uint16_t microstepDivisor);
-  void setTargetPeriod(uint32_t period);
-
-  static constexpr uint32_t RampStartPeriod = 36000;
-  //!TODO: add this value to nvm read/write
-  static uint32_t RampEndPeriod() {return Constants::drumAgitatorBarStopDefaultPeriod(Config::id());};
-  static constexpr uint32_t RampStep        = 3500;
-
-protected:
+protected: 
   char * const _name  {"DrmAg8711"};
 
 private:
@@ -84,17 +74,19 @@ private:
   PowerMode _powerMode {PowerMode::LOW};
 
   DRV8711_StepperDriver * _motor_driver {nullptr};
-  HwPwm                 * _stepPwm      {nullptr};
 
-  DRV8711StepMode _stepMode       { stepModeFromMicrostepDivisor(Constants::drumAgitatorBarStopDefaultMicrostep(Config::id())) };
+  DRV8711StepMode _stepMode       { DRV8711StepMode::MicroStep64 };
 
   
-  /* Hardcoded MOT 0 SDAP 50 0 8438 8 (maxPct stallThresh period microstep).
-     Period and microstep come from drumAgitatorBarStopDefault* in constants.h. */
-  static constexpr uint16_t FAST_MAX_PWR_PRCNT = 50;
-  static constexpr uint16_t FAST_MIN_PWR_PRCNT = 50;
+  /* NEMA 23, 2.0 A maximum. DRV8711 IFS = 2.75 * TORQUE / (256 * ISGAIN * R).
+     30 mΩ, gain 40: 87% writes TORQUE 222 and chops at 1.99 A.
+     100 mΩ, gain 10: 73% writes TORQUE 186 and chops at 2.00 A. */
+  static constexpr uint16_t FAST_MAX_PWR_PRCNT = 87;
+  static constexpr uint16_t FAST_MIN_PWR_PRCNT = 87;
+  static constexpr uint16_t FAST_MAX_PWR_PRCNT_100_MOHM = 73;
+  static constexpr uint16_t FAST_MIN_PWR_PRCNT_100_MOHM = 73;
   static constexpr uint16_t FAST_PWR_INCREMENT = 10;
-  static constexpr uint8_t FAST_STALL_THRESHOLD = 0u;
+  static constexpr uint8_t FAST_STALL_THRESHOLD = 31u;
   
   static constexpr uint16_t SLOW_MAX_PWR_PRCNT = 50;
   static constexpr uint16_t SLOW_MIN_PWR_PRCNT = 20;
@@ -110,17 +102,15 @@ private:
   uint16_t _maxPowerPercentage = FAST_MAX_PWR_PRCNT;
   uint16_t _minPowerPercentage = FAST_MIN_PWR_PRCNT;
   uint16_t _powerIncrement = FAST_PWR_INCREMENT;
-  float           _currentPercent { FAST_MAX_PWR_PRCNT   };
+  float           _currentPercent { 87   };
+  uint16_t        _fastMaxPwrPercent { FAST_MAX_PWR_PRCNT };
+  uint16_t        _fastMinPwrPercent { FAST_MIN_PWR_PRCNT };
   uint16_t _newPowerPercent = 0;
   // target speed and acceleration no longer do anything now that stepping comes
-  // from the pwm, they are left in here to prevent undefined behavior of the driver
+  // from the pwm, they are left in here to prevent undefined behavior of the driver 
   // object
   const float           _targetSpeed    { 850  };
   const float           _targetAccel    { 850.0  };
-
-  /* Step frequency ramp */
-  uint32_t _targetPeriod  {RampEndPeriod()};
-  uint32_t _currentPeriod {RampStartPeriod};
 
   /* motor driver status flags */
   DRV8711StatusFlags _motDrvrStatus;
@@ -149,11 +139,10 @@ private:
   uint32_t _countSinceLastTs = 0;
   uint32_t _stateCycleCount = 0;
   uint32_t _highPowerTs = 0;
-  uint32_t _timerBasePeriod;
-  uint8_t _stallThreshold = FAST_STALL_THRESHOLD;
+  uint32_t _timerBasePeriod = 0;
+  uint8_t _stallThreshold = 31u;
 
 
-  void _rampUpdate(void);
   bool enteringStallState(void);
   void stallStateTransition(void);
   void resetStallState(void);
@@ -173,7 +162,6 @@ private:
   void setSlowSpeed(void);
   void setSlowerSpeed(void);
   void moveMotor(void);
-  static DRV8711StepMode stepModeFromMicrostepDivisor(uint16_t microstepDivisor);
 
 
 };

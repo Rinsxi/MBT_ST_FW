@@ -69,22 +69,22 @@ V2TempSensor::V2TempSensor(
     float maxRoastTempC   {0.0};
     switch (name )
     {
-      case TEMP_INLET :                 maxPreheatTempC = maxRoastTempC = Units::degFtoC(1500);  break;
+      case TEMP_INLET :                 maxPreheatTempC = maxRoastTempC = Units::degFtoC(725);  break;
 
-      case TEMP_FRONT_BEAN_PROBE:       maxPreheatTempC = Units::degFtoC(1500);
-                                        maxRoastTempC   = Units::degFtoC(1500);
+      case TEMP_FRONT_BEAN_PROBE:       maxPreheatTempC = Units::degFtoC(530);
+                                        maxRoastTempC   = Units::degFtoC(470);
                                         break;
 
-      case TEMP_HEATER_OUT:             maxPreheatTempC = maxRoastTempC = Units::degFtoC(1500);  break;
-      case TEMP_BLWR_INLT:              maxPreheatTempC = maxRoastTempC = Units::degFtoC(1500);  break;
-      case TEMP_DRUM_SKIN_BOTTOM:       maxPreheatTempC = maxRoastTempC = Units::degFtoC(1500);  break;
-      case TEMP_BYPASS_EXIT:            maxPreheatTempC = maxRoastTempC = Units::degFtoC(1500);  break;
-      case TEMP_BEAN_COOLER:            maxPreheatTempC = maxRoastTempC = Units::degFtoC(1500);  break;
+      case TEMP_HEATER_OUT:             maxPreheatTempC = maxRoastTempC = Units::degFtoC(905);  break;
+      case TEMP_BLWR_INLT:              maxPreheatTempC = maxRoastTempC = Units::degFtoC(671);  break;
+      case TEMP_DRUM_SKIN_BOTTOM:       maxPreheatTempC = maxRoastTempC = Units::degFtoC(450);  break;
+      case TEMP_BYPASS_EXIT:            maxPreheatTempC = maxRoastTempC = Units::degFtoC(932);  break;
+      case TEMP_BEAN_COOLER:            maxPreheatTempC = maxRoastTempC = Units::degFtoC(500);  break;
 
                                         // It makes no sense to have a high temperature for the default
                                         // since this is never used, but if it were, this will cause
                                         // a quick error
-      default:                          maxPreheatTempC = maxRoastTempC = Units::degFtoC(1500);  break;
+      default:                          maxPreheatTempC = maxRoastTempC = Units::degFtoC(200);  break;
     }
     tCs[int(name)].maxPreheatTempC  = maxPreheatTempC;
     tCs[int(name)].maxRoastTempC    = maxRoastTempC;

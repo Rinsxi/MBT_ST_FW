@@ -7,16 +7,7 @@
 #include "interruptLog.h"
 #include <stdio.h>
 #include <string.h>
-
-/* Stack boundaries come from the linker, and the two toolchains expose them
-   differently: IAR publishes the CSTACK block via __section_begin/__section_end,
-   GCC defines _sstack/_estack in STM32F429ZITX_FLASH.ld. */
-#if defined(__ICCARM__)
-  #pragma section = "CSTACK"
-#else
-extern uint32_t _estack;   // top of stack (initial SP)
-extern uint32_t _sstack;   // bottom of stack
-#endif
+#include "mainStack.h"
 
 
 InterruptLog::Record InterruptLog::_log[];  
@@ -75,13 +66,8 @@ void InterruptLog::printStackTrace(const char * str)
       pointer has not gone past the lower boundary (stack overflow).
   */
   // Stack grows downward on ARM: begin is the low address, end the initial SP.
-#if defined(__ICCARM__)
-  _stackBegin = (uint32_t)__section_begin("CSTACK");
-  _stackEnd   = (uint32_t)__section_end("CSTACK");
-#else
-  _stackBegin = (uint32_t)&_sstack;
-  _stackEnd   = (uint32_t)&_estack;
-#endif
+  _stackBegin = mainStackBottom();
+  _stackEnd   = mainStackTop();
   _stackPointer = __get_MSP();
 
   /*  aborting any queued uart messages as this takes priority */

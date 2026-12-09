@@ -52,7 +52,16 @@ class CoolerBlower : public Motor , public Tachometer {
       return true;
     };
 
-    int getFastPwm();
+    int getFastPwm()
+    {
+      int32_t coolerBlowerFast = 0;
+      g_nvStore->read( NvStore::Int_FastCoolerBlowerSpeed, coolerBlowerFast );
+      return
+          coolerBlowerFast == 0
+          ? Constants::COOLER_BLOWER_FAST_PWM(Config::id())
+          : coolerBlowerFast
+          ;
+    }
 
     int getFlowReversalCompPwm()
     {

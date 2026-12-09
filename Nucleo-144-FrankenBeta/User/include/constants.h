@@ -49,7 +49,7 @@ public:
                                                                                     default:
                                                                                       switch(Config::seriesFromID(id)){
                                                                                         default:
-                                                                                          return 90;
+                                                                                          return 200;
                                                                                       };
                                                                                   };
                                                                                 };
@@ -65,26 +65,27 @@ public:
   static constexpr int maxAirHeaterDutyCycle(Config::MODEL const id, int const v)
                                                                                 { switch(id){
                                                                                     default:
-                                                                                      switch(Config::seriesFromID(id))
-                                                                                      {
+                                                                                      switch(Config::seriesFromID(id)){
                                                                                         default:
-                                                                                          return 1000;
-                                                                                        break;
+                                                                                          return
+                                                                                            (1000
+                                                                                             * Constants::minACvoltageIn(id)
+                                                                                             * Constants::minACvoltageIn(id)
+                                                                                            )
+                                                                                            / ( v * v);
                                                                                       };
                                                                                   };
                                                                                 };
   static constexpr int mainBlowerMaxRoastBeanLoadPWM(Config::MODEL const id)           {return 500; };
   static constexpr int mainBlowerMaxRoastPWM(Config::MODEL const id)                   {return 1000; };
   static constexpr int mainBlowerMinRoastPWM(Config::MODEL const id)                   {return 100; };
+  static constexpr int mainBlowerLimitedRoastPWM(Config::MODEL const id)               {return 750; };
   static constexpr int maxCriticalThermocoupleErrors(Config::MODEL const id)    {return 5;};
   
   //  Air controller
   static constexpr bool enableHeaters(Config::MODEL const id)                   {return true;};
 
-  static constexpr int airControllerRoastMaxDutyCycle(Config::MODEL const id)   {return 1000;};
-  static constexpr int airControllerPreheatMaxDutyCycle(Config::MODEL const id) {return 1000;};
-
-  static constexpr int tempMaxAirDefaultF(Config::MODEL const id)               { return 800; };
+  static constexpr int tempMaxAirDefaultF(Config::MODEL const id)               { return 750; };
   static constexpr int tempRoastMaxAirDefaultF(Config::MODEL const id)          { return tempMaxAirDefaultF(id);};
 
   static constexpr int tempPreheatMaxAirDefaultF(Config::MODEL const id)        { return tempMaxAirDefaultF(id);};
@@ -105,7 +106,7 @@ public:
                                                                                     };
                                                                                   };
                                                                                 };
-  static constexpr int defaultAirCutOffDeltaF(Config::MODEL const id)           {return 150;}; /* 800 max air + 150 = 950F PWM cutoff */
+  static constexpr int defaultAirCutOffDeltaF(Config::MODEL const id)           {return 50;};
 
   static constexpr int auxMaxPreheatPWM(Config::MODEL const id)                 {
                                                                                   switch(id){
@@ -380,9 +381,6 @@ public:
                                                                                   };
                                                                                 };
   static constexpr int tempDeltaAuxF(Config::MODEL const id)                    {return 170 ;};
-
-  /* Inlet PID setpoint so the 97% roast-ready / bypass-exit gate is 525 F. */
-  static constexpr float tempInletTargetC(Config::MODEL const id)                {return Units::degFtoC(525.0f) / 0.97f ;};
   
   static constexpr int preheatInletBoostF(Config::MODEL const id)               {return 20;};
   
@@ -390,7 +388,7 @@ public:
                                                                                    // case Config::model( Config::PS, 10 ):
                                                                                    //    return 590;
                                                                                    default:
-                                                                                      return 600;
+                                                                                      return 590;
                                                                                    };
                                                                                 };
 
@@ -605,10 +603,6 @@ public:
                                                                                       return 950;
                                                                                   };
                                                                                 };
-
-  /* Fast setpoint when Enable PWM Driver for Exhaust Blower is on.
-     Cool dither adds 25, so the log alternates 600 and 625. */
-  static constexpr int COOLER_BLOWER_PWM_DRIVE_FAST_PWM(Config::MODEL const id) {return 600;};
   
   static constexpr int COOLER_BLOWER_FLOW_REVERSAL_COMP_PWM(Config::MODEL const id) {return 600; };
   
@@ -944,10 +938,9 @@ public:
   static constexpr int roastReadyMaxDeltaF(Config::MODEL const id)              {return 5;};
   static constexpr bool roastReadyMaxDeltaFcuttoffEnabled(Config::MODEL const id) {return true;};
   static constexpr float roastReadyMaxSafeDeltaF(Config::MODEL const id)        {return 15;};
-  static constexpr int defaultpreheatTargetF(Config::MODEL const id)            {return 250;};
-  static constexpr int minPreheatTargetF(Config::MODEL const id)                {return 200;};
-  //!TODO: change this back to 400
-  static constexpr float maxSafePreheatDrumF(Config::MODEL const id)            {return 900;}; 
+  static constexpr int defaultpreheatTargetF(Config::MODEL const id)            {return 350;};
+  static constexpr int minPreheatTargetF(Config::MODEL const id)                {return 325;};
+  static constexpr float maxSafePreheatDrumF(Config::MODEL const id)            {return 400;}; 
 
   static constexpr int VFD_maxFreq(Config::MODEL const id)                      {return 60 * 10;};
   static constexpr int VFD_fullFreq(Config::MODEL const id)                     {
@@ -1197,12 +1190,6 @@ public:
                                                                                 };
  
   static constexpr int DRUM_AGITATOR_OFF_PWM(Config::MODEL const id)            {return 0;};
-
-  //  Bar-top drum agitator stepper (SR1 main board) defaults.
-  //  TIM13 ARR on the 90 MHz timer clock. 8438 counts is 80 RPM.
-  static constexpr uint32_t drumAgitatorBarStopDefaultPeriod(Config::MODEL const id)     {return 8438;};
-  static constexpr uint16_t drumAgitatorBarStopDefaultMicrostep(Config::MODEL const id)  {return 8;};
-
   //  Drum Agitator
   // leave in the capability, but always invert the drum agitator pwm, like all of the hw pwm's.
   static constexpr bool drumAgitatorInvert(Config::MODEL const id)              
@@ -1513,12 +1500,6 @@ public:
                                                                                 }
   static constexpr int COOL_IN_DRUM_BLOWER_PWM()                                { return 800; } /* run main blower at 80% */
 
-  /* Main blower command is percent x10. 1000 is full scale, 100 is 10%. */
-  static constexpr int COOL_ENTRY_MAIN_BLOWER_PWM(Config::MODEL const id)       { return 1000; };
-  static constexpr int COOL_EXIT_MAIN_BLOWER_PWM(Config::MODEL const id)        { return 100; };
-  /* Seconds from ST_COOL entry until COOLING_COMPLETE. Bean drop sits inside this window. */
-  static constexpr int coolStateDurationS(Config::MODEL const id)               { return 4 * 60; };
-
   // bypass
   static constexpr bool useBypassForRoast(Config::MODEL const id)               {return false;};
   static constexpr bool useBypassForPreheat(Config::MODEL const id)             {return true;};
@@ -1545,13 +1526,6 @@ public:
 
   static constexpr int MAIN_BLOWER_STARTUP_SPEED(Config::MODEL const id)        {return 100;}; 
   static constexpr int PH_MAIN_BLOWER_MIN_SPEED(Config::MODEL const id)         {return 1;}; 
-  /*
-    Preheat main blower speed command (percent x10). BodineMotor maps
-    this through its min/max window to a PWM duty:
-      duty = (Max - Min) * cmd / 1000 + Min,   Min 200, Max 600.
-    975 gives duty 590, about 4500 RPM (MbHz * 3 = shaft RPM).
-  */
-  static constexpr int PH_MAIN_BLOWER_SPEED(Config::MODEL const id)             {return 975;};
   static constexpr int PH_VFD_MIN_PWM(Config::MODEL const id)                   {return Constants::useBypassForPreheat(id) ? 200 : 0;};
   static constexpr int ramp_PH_VFD_MIN_FREQ(Config::MODEL const id)             {return 20 * 10;};
   static constexpr int noRamp_PH_VFD_MIN_FREQ(Config::MODEL const id)           {return 30 * 10;};
@@ -1652,7 +1626,6 @@ public:
   static constexpr int beanConfirmationTimeout_s(Config::MODEL const id)        { return  1 * 60; };  // one minute
   static constexpr int preheatTimeout_s(Config::MODEL const id)                 { return 60 * 10; };  // 10 minutes
   static constexpr int preheatTimeoutMax_s(Config::MODEL const id)                 { return 60 * 60; };  // 60 minutes
-  static constexpr int genericPreheatTimeout_s(Config::MODEL const id)           { return 80 * 60; };  // 80 minutes
 
   static constexpr int preheatRoastCurveTimeoutMillis()                         { return 300 * 1000; }; // 5 minutes in milliseconds
 
@@ -2126,7 +2099,7 @@ static constexpr bool ChaffElevatorNormallyClosed(Config::MODEL const id)       
   static constexpr uint32_t beanSlideTravelDistanceForthStopDate(Config::MODEL const id)
                                                                                   { return 0x21001231; };
 
-  static constexpr float strokeLengthMilliMeters(Config::MODEL const id)          { return (110.0f);/* same stroke length for both screw models */ };
+  static constexpr float strokeLengthMilliMeters(Config::MODEL const id)          { return (153.0f);/* same stroke length for both screw models */ };
 static constexpr float leadScrewPitchMilliMeters(Config::MODEL const id)          {
                                                                                       switch(id)
                                                                                       {

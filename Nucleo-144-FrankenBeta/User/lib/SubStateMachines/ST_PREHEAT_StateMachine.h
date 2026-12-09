@@ -53,7 +53,6 @@ public:
     } 
 };
 
-
 class ST_PREHEAT_StateMachine : public SubStateMachine {
 public:
   ST_PREHEAT_StateMachine(RingBuffer * queue, Kiosk * kiosk) : SubStateMachine(queue){
@@ -91,8 +90,7 @@ private:
   Kiosk * _kiosk;
   State currentState;
   State nextState;
-  bool _toggleLogging {true};
-  uint32_t _loggingCounter {0};
+  bool _toggleLogging {false};
 
   // float inletTempC {0.0};
   bool heatStarted {false};

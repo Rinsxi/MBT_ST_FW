@@ -85,6 +85,5 @@ void
 Kiosk::phDone()
 {
   _roastRequestPending  = false;
-  _forceRoastEntry      = false;
   _roastReady           = StStageOneReady;
 }

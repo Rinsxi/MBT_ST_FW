@@ -108,17 +108,14 @@ void ST_ROAST_StateMachine::run(EventManager::Event event, uint32_t curTime){
             _kiosk->_temperatureControlOff();
             _kiosk->_heater->setHeaterState(Heater::HeaterState::Off);
             _kiosk->_airController->setEnable(false);
-            _kiosk->_mainBlower->setSpeed(Constants::COOL_ENTRY_MAIN_BLOWER_PWM(Config::id()), true);
+            _kiosk->_mainBlower->setSpeed(Constants::CO_START_VFD_PWM(Config::id()), true);
 
             // bypass close prevents light beans from flying through bypass
             _kiosk->_bypass->goToPosition( _kiosk->_bypass->closedPos() );
 
             _kiosk->_bluCoolingTrayStepperGate->goToHomePosition();
 
-          } else {
-            _kiosk->_mainBlower->setSpeed(Constants::COOL_ENTRY_MAIN_BLOWER_PWM(Config::id()), true);
-            _kiosk->Cool_Event();
-          }
+          } else { _kiosk->Cool_Event(); }
 
           nextState = State::WAIT_FOR_COOLING_TRAY;
           break;
@@ -147,8 +144,7 @@ void ST_ROAST_StateMachine::run(EventManager::Event event, uint32_t curTime){
           if ( _kiosk->_bluCoolingTrayStepperGate != nullptr ){
             _kiosk->_bluCoolingTrayStepperGate->goToHomePosition();
           }
-          /* Keep the end-of-roast full blower while the tray retries home. */
-          _kiosk->_mainBlower->setSpeed(Constants::COOL_ENTRY_MAIN_BLOWER_PWM(Config::id()), false);
+          _kiosk->_mainBlower->setState( Motor::Off, true );
           //trigger cool beans in drum alarm
           g_sysMon->event( MsgType::AST, EventID::CoolBeansInDrum, true, 0);
           break;

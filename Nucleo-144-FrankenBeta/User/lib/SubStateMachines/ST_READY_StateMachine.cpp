@@ -70,12 +70,7 @@ void ST_READY_StateMachine::run(EventManager::Event event, uint32_t curTime){
       }
       HSM_LOG("");
       _kiosk->_beanLoad->execOK(BeanGate::CLOSE);
-      if( _kiosk->_preserveBeanSlide ){
-        _kiosk->_preserveBeanSlide = false;
-      }
-      else{
-        _kiosk->_beanDrop->execOK(BeanGate::CLOSE);
-      }
+      _kiosk->_beanDrop->execOK(BeanGate::CLOSE);
 
       if (_kiosk->_heaterBypassStepperGate != nullptr){
         _kiosk->_heaterBypassStepperGate->execOK(StepperGate::OPEN);

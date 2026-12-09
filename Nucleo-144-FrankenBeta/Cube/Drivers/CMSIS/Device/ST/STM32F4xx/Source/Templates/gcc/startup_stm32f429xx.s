@@ -60,12 +60,6 @@ defined in linker script */
   .type  Reset_Handler, %function
 Reset_Handler: 
   ldr   sp, =_estack       /* set stack pointer */
-
-  /* PC4 bean-load trigger and PC5 preheat-entry trigger.
-     Reset leaves them floating, which the inputs read as low.
-     Drive both high before any other init. BeanLoadTriggerHoldHigh
-     uses no .data or .bss. */
-  bl    BeanLoadTriggerHoldHigh
  
 /* Copy the data segment initializers from flash to SRAM */  
   ldr r0, =_sdata

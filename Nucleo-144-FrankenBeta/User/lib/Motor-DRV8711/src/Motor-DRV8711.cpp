@@ -378,11 +378,9 @@ void DRV8711_StepperDriver::resetSettings()
     writeCachedReg(DRV8711RegAddr::TORQUE);
   }
 
-  void DRV8711_StepperDriver::setStallThreshold(uint8_t threshold, uint8_t filter)
+  void DRV8711_StepperDriver::setStallThreshold(uint8_t threshold)
   {
-    threshold &= 0x7F;
-    filter &= 0x03;
-    stall = (stall & ~(uint16_t(0x007F) | uint16_t(0b11 << 10))) | uint16_t(threshold) | (uint16_t(filter) << 10);
+    stall = (stall & ~(0xFF)) | (threshold & 0xFF);
     writeCachedReg(DRV8711RegAddr::STALL);
   }
 

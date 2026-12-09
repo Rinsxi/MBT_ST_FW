@@ -23,7 +23,6 @@ class Limiter: public PID {
     // getters
     float   getMaxTemp();
     float   getMaxDefaultTemp() {return _maxDefaultTemp;};
-    int     getMaxDutyCycle() override {return int(_maxDutyCycle + 0.5);};
     int     getPwmPct();
     float   fcd() { return this->getPwmPct() ? this->dTdt() / float(this->getPwmPct()) : 0.0;};
 

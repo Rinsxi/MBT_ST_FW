@@ -16637,6 +16637,9 @@
                     <name>$PROJ_DIR$\..\..\User\source\selfTest.cpp</name>
                 </file>
                 <file>
+                    <name>$PROJ_DIR$\..\..\User\source\stallMonitor.cpp</name>
+                </file>
+                <file>
                     <name>$PROJ_DIR$\..\..\User\source\stats.cpp</name>
                 </file>
                 <file>

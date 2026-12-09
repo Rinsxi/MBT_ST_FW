@@ -56,16 +56,12 @@ DigitalOutput::DigitalOutput(
   {
     g_sysMon->printf("DigitalOutput: no valid Name found\r");
   }
-  // Latch the requested level before the pin is enabled as an output.
-  // Writing the inactive level first drives a pin low when it was
-  // already high, which is the bean-load trigger's idle state.
+  // Set output to unasserted state
   if(_gpioPort)
   {
-    if(_initialState){
-      enable();
-    }else{
-      disable();
-    }
+    HAL_GPIO_WritePin(_gpioPort, _gpioPin, 
+        _activeHigh ? GPIO_PIN_RESET : GPIO_PIN_SET);
+
     _configurePin();
   }
 }
@@ -110,8 +106,10 @@ void DigitalOutput::reset() {
 
 void
 DigitalOutput::_configurePin(){
+  GPIO_InitTypeDef GPIO_InitStruct;
+  // Set the pin default value first
+  disable();  // Set to the disabled state
   if(_gpioPort){
-    GPIO_InitTypeDef GPIO_InitStruct = {0};
 
     GPIO_InitStruct.Pin = _gpioPin;
 
@@ -125,6 +123,13 @@ DigitalOutput::_configurePin(){
 
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+
+    // Set the initial state before we enable the output
+    if(_initialState){
+      this->enable();
+    }else{
+      this->disable();
+    }
 
     HAL_GPIO_Init(_gpioPort, &GPIO_InitStruct);
   }

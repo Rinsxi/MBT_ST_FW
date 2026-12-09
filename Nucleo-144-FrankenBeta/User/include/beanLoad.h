@@ -145,16 +145,6 @@ class BeanLoad : public BeanGate{
     // if using SR1, hold alternate object for device control
     BeanLoadStepperGate * _beanLoadStepperGate  {nullptr};
 
-    // Shop roaster bean-load trigger (PC4): driven high from reset
-    // (BeanLoadTriggerHoldHigh) and held high here. Pulled low only
-    // when a bean-load OPEN command succeeds, regardless of caller
-    // (automated roast sequence or manual test command). Released in
-    // pollTask() after a minimum of one full poll period (>=1s) has
-    // elapsed, since pollTask only runs at ~1Hz.
-    DigitalOutput * _beanLoadTriggerPin         {new DigitalOutput(GPIO::PC4, true, true)};
-    bool            _beanLoadTriggerPulseActive     {false};
-    uint32_t        _beanLoadTriggerPulseStartTime  {0};
-
     uint16_t      _closeTick;
     int           _closeTries;
 

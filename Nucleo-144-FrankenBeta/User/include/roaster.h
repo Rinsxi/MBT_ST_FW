@@ -25,8 +25,7 @@ public:
   ~Roaster();
 
   bool preheatTarget(float &);
-  // Host STMP writes _preheatTarget, but drum preheat uses the firmware default.
-  float preheatTarget() const { return _defaultpreheatTarget; }
+  float preheatTarget() const { return _preheatTarget; }
   void setpreheatTarget(const float temp) { _preheatTarget = temp; }
 
   bool roastTemp(int const tick, float &roastTemp); 

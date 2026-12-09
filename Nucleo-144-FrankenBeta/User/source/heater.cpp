@@ -54,7 +54,7 @@ Heater::Heater(SwPwm & heaterSSRPWM, AcVoltage & acVoltage, HighVoltage & highVo
         Min Heater Current is being hardcoded since this needs further investigation as to where is
         a reasonable boundary for a degraded/healthy heater.
     */
-    minHeaterCurrent = 12.0f;
+    minHeaterCurrent = 18.0f;
     _heaterZeroCurrentThreshold = 2.0f;
 }
 
@@ -305,13 +305,13 @@ void Heater::expectedHeaterOnStateActions()
             heater is technically on.
         */
 
-        // if (_htrStuckOff.errCount > 0
-        //     && g_sysMon->isEventFailDetected(EventID::HeaterStuckOpenCrit, EventSeverity::AllMask) == false)
-        // {
-        //     _htrStuckOff.errCount = 0;
-        //     EXTRA_LOG(_heaterLogsEnabled, "Heater event PASS: HeaterStuckOpenCrit, errCount reset to: %lu, current: %f\r", (unsigned long)_htrStuckOff.errCount, _heaterCurrent);
-        //     g_sysMon->event( MsgType::AST, EventID::HeaterStuckOpenCrit, SysMonResult::Pass, 0);
-        // }
+        if (_htrStuckOff.errCount > 0
+            && g_sysMon->isEventFailDetected(EventID::HeaterStuckOpenCrit, EventSeverity::AllMask) == false)
+        {
+            _htrStuckOff.errCount = 0;
+            EXTRA_LOG(_heaterLogsEnabled, "Heater event PASS: HeaterStuckOpenCrit, errCount reset to: %lu, current: %f\r", (unsigned long)_htrStuckOff.errCount, _heaterCurrent);
+            g_sysMon->event( MsgType::AST, EventID::HeaterStuckOpenCrit, SysMonResult::Pass, 0);
+        }
     }
     else if( _actualHeaterState == _htrStuckOff.state )
     {
@@ -324,10 +324,10 @@ void Heater::expectedHeaterOnStateActions()
             /* update time since last reading */
             _htrStuckOff.timestamp = DelayTimer::time();
 
-            // /* we have been unexpectedly off for too long, end preheat or send notification if in roast */
-            // _htrStuckOff.errCount++;
-            // EXTRA_LOG(_heaterLogsEnabled, "Heater event FAIL: HeaterStuckOpenCrit, errCount: %lu, current: %f\r", (unsigned long)_htrStuckOff.errCount, _heaterCurrent);
-            // g_sysMon->event( MsgType::AST, EventID::HeaterStuckOpenCrit, SysMonResult::Fail, 0);
+            /* we have been unexpectedly off for too long, end preheat or send notification if in roast */
+            _htrStuckOff.errCount++;
+            EXTRA_LOG(_heaterLogsEnabled, "Heater event FAIL: HeaterStuckOpenCrit, errCount: %lu, current: %f\r", (unsigned long)_htrStuckOff.errCount, _heaterCurrent);
+            g_sysMon->event( MsgType::AST, EventID::HeaterStuckOpenCrit, SysMonResult::Fail, 0);
 
             /* attempt to put heater in correct state */
             setHeaterState(HeaterState::On);

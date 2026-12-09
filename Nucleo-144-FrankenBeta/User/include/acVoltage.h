@@ -100,7 +100,7 @@ class AcVoltage
     float const       VrmsMin = int( Constants::minACvoltageIn(Config::id()) );
     float const       VrmsMax = int( Constants::maxACvoltageIn(Config::id()) );
     float const       Heater_W          {4.0 * 1000.0 };
-    float const       RheaterOhm        { 5.6F };
+    float const       RheaterOhm        { 9.2F };
     float const       IrmsMax = VrmsMax / RheaterOhm;
     float const       IrmsMin = VrmsMin / RheaterOhm;
     // float const       RheaterOhm        { (VrmsMin * VrmsMin) / (Heater_W ) };

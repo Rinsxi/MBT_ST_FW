@@ -38,6 +38,7 @@
 /* USER CODE BEGIN 0 */
 
 #include "interruptLog.h"
+#include "stallMonitor.h"
 
 /* USER CODE END 0 */
 
@@ -181,7 +182,7 @@ void PendSV_Handler(void)
 void SysTick_Handler(void)
 {
   /* USER CODE BEGIN SysTick_IRQn 0 */
-
+  stallMonitorSysTick(__get_MSP());
   /* USER CODE END SysTick_IRQn 0 */
   HAL_SYSTICK_IRQHandler();
   /* USER CODE BEGIN SysTick_IRQn 1 */

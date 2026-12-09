@@ -30,7 +30,40 @@ MCP960x::MCP960x( char * const nameString, I2CBus *const bus, uint16_t const i2c
   this->ssPresent(true);
   this->ssEnable(true);
   int id, version;
-  if( Subsystem::SS_OK == idCheck(id, version) ){
+  int idResult = Subsystem::SS_FAIL;
+  // A flash reset can catch I2C1 mid-byte. Retry before latching the chip off.
+  int const idCheckTries = 5;
+  uint32_t const idRetryDelay_ms = 20;
+  for( int attempt = 0; attempt < idCheckTries; attempt++ )
+  {
+    this->_bus->releaseBus();
+    idResult = this->idCheck(id, version);
+    // A short first read can turn 0x41 into 0x40. One 0x40 is read again.
+    // Two in a row is an MCP9600, and the disable below still applies.
+    if( Subsystem::SS_OK == idResult && MCP9600_ID == id )
+    {
+      if( nullptr != g_sysMon )
+      {
+        g_sysMon->printf( "%s ID 0x40, reading again\r", this->ssName() );
+      }
+      this->_delayTimer->delay_ms( idRetryDelay_ms );
+      this->_bus->releaseBus();
+      idResult = this->idCheck(id, version);
+    }
+    if( Subsystem::SS_OK == idResult )
+    {
+      if( attempt > 0 && MCP9600_ID != id && nullptr != g_sysMon )
+      {
+        g_sysMon->printf( "%s ID read recovered on try %d\r", this->ssName(), attempt + 1 );
+      }
+      break;
+    }
+    if( (attempt + 1) < idCheckTries )
+    {
+      this->_delayTimer->delay_ms( idRetryDelay_ms );
+    }
+  }
+  if( Subsystem::SS_OK == idResult ){
     _id       = id;
     _version  = version;
     if( 0x40 == _id ){
@@ -57,6 +90,10 @@ MCP960x::MCP960x( char * const nameString, I2CBus *const bus, uint16_t const i2c
     }
   }else{
     this->ssEnable(false);
+    if( nullptr != g_sysMon )
+    {
+      g_sysMon->printf( "%s ID read failed, sensor disabled\r", this->ssName() );
+    }
   }
 };
 

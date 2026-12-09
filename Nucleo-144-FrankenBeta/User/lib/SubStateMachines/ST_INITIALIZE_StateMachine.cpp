@@ -85,7 +85,9 @@ void ST_INITIALIZE_StateMachine::run(EventManager::Event event, uint32_t curTime
           // normal startup logic remains unaffected, will proceed through
           // normal states as they reacxh stable start
           _kiosk->_coolerBlowerOneStarter->startMotorInIdle();
-          _kiosk->_coolerBlowerTwoStarter->startMotorInIdle();
+          if( _kiosk->_coolerBlowerTwoStarter ){
+            _kiosk->_coolerBlowerTwoStarter->startMotorInIdle();
+          }
         }
 
         MCT8329a_StateMachine * motorList[] = {
@@ -132,9 +134,14 @@ void ST_INITIALIZE_StateMachine::run(EventManager::Event event, uint32_t curTime
 
         default:
           if ( Config::sr1Bd() ){
+            // on main board _beanDrop and _beanSlideStepperGate control the same thing 
+            // hope to eventually fully migrate to StepperGate objects
             if ( _kiosk->_heaterBypassStepperGate != nullptr &&
                  _kiosk->_heaterBypassStepperGate->getState() == StepperGate::GateState::CLOSED ){
               _kiosk->_heaterBypassStepperGate->execOK(StepperGate::OPEN);
+            }
+            if ( _kiosk->_beanSlideStepperGate->getState() == StepperGate::GateState::OPEN ){
+              _kiosk->_beanSlideStepperGate->execOK(StepperGate::CLOSE);
             }
           }
           break;
@@ -144,7 +151,9 @@ void ST_INITIALIZE_StateMachine::run(EventManager::Event event, uint32_t curTime
 
     case State::EXIT:
       HSM_LOG("");
-
+      // close bean drop just in case
+      _kiosk->_beanDrop->execOK(BeanGate::CLOSE);
+       
       //empty autobucket tray
       _kiosk->_bluLoader->sendCommand(BluLoader::Commands::EXIT_BEANS_FROM_TRAY);
 

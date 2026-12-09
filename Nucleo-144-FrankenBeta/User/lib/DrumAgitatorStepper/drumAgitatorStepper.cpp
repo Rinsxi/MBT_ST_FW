@@ -4,26 +4,37 @@
 #include "systemMonitor.h"
 #include "retStatus.h"
 
-DrumAgitatorStepper::DrumAgitatorStepper( DRV8711_StepperDriver * motor_driver, ISense resistorVal, HwPwm * stepPwm)
-  : _motor_driver(motor_driver), _stepPwm(stepPwm), _timerBasePeriod(RampEndPeriod()) {
+DrumAgitatorStepper::DrumAgitatorStepper( DRV8711_StepperDriver * motor_driver, ISense resistorVal, uint32_t timerBasePeriod) : _motor_driver(motor_driver), _timerBasePeriod(timerBasePeriod) {
 
     switch ( resistorVal ){
       case ISense::R_30_mOhm:
       {
         // _stepMode       = DRV8711StepMode::MicroStep256;
-        _stepMode       = DRV8711StepMode::MicroStep8;
+        // 1/64 is one step finer than the previous 1/32 setting.
+        _stepMode       = DRV8711StepMode::MicroStep64;
+        // NEMA 23 at 2.0 A. Gain 40 makes 87% chop at 1.99 A on 30 mΩ.
         _currentPercent = FAST_MAX_PWR_PRCNT;
+        _fastMaxPwrPercent = FAST_MAX_PWR_PRCNT;
+        _fastMinPwrPercent = FAST_MIN_PWR_PRCNT;
+        _maxPowerPercentage = _fastMaxPwrPercent;
+        _minPowerPercentage = _fastMinPwrPercent;
         _motor_driver->setDecayMode(DRV8711DecayMode::ForceFast);
         _motor_driver->setDecayTime(0x05);
         _motor_driver->setTimeOff(0x10);
-        _motor_driver->setISenseGain(0b01);
-        _motor_driver->setStallThreshold(FAST_STALL_THRESHOLD);
+        _motor_driver->setISenseGain(0b11);
         break;
       }
       case ISense::R_100_mOhm:
       {
-        _stepMode       = DRV8711StepMode::MicroStep64;
-        _currentPercent = 100;
+        // One step finer than the previous 1/64 setting.
+        _stepMode       = DRV8711StepMode::MicroStep128;
+        // Gain 10 makes 73% chop at 2.00 A on 100 mΩ.
+        _currentPercent = FAST_MAX_PWR_PRCNT_100_MOHM;
+        _fastMaxPwrPercent = FAST_MAX_PWR_PRCNT_100_MOHM;
+        _fastMinPwrPercent = FAST_MIN_PWR_PRCNT_100_MOHM;
+        _maxPowerPercentage = _fastMaxPwrPercent;
+        _minPowerPercentage = _fastMinPwrPercent;
+        _motor_driver->setISenseGain(0b01);
         break;
       }
     }
@@ -286,8 +297,8 @@ void DrumAgitatorStepper::checkErrorStates()
 
 
 void DrumAgitatorStepper::pollTask(){
-  _rampUpdate();
-  //checkErrorStates();
+  // call often to quickly respond to stall conditions
+  checkErrorStates();
 }
 
 Motor::Status DrumAgitatorStepper::initialize(){
@@ -404,11 +415,11 @@ Motor::Status DrumAgitatorStepper::setState(State state, int const speed)
     case Off:
       _state = state;
       _motor_driver->setCurrentPositionInSteps(0);
+      // _motor_driver->setTargetPositionInSteps(-5000);
+      // _motor_driver->setTargetPositionInSteps(-1700);
       _motor_driver->setTargetPositionInSteps(0);
+      
       _motor_driver->disableDriver();
-      /* reset ramp so next start begins from scratch */
-      _currentPeriod = RampStartPeriod;
-      if(_stepPwm) { _stepPwm->setFrequency(_currentPeriod); }
       g_sysMon->printf("%s OFF\r", _name );
       break;  
     case Reverse:
@@ -469,20 +480,27 @@ Motor::Status DrumAgitatorStepper::setCurrentPercent(float percent)
 
 void DrumAgitatorStepper::setFastSpeed(void)
 {
-  /* reset ramp to start from slow speed */
-  _targetPeriod = _timerBasePeriod;
-  _currentPeriod = RampStartPeriod;
-  if(_stepPwm) { _stepPwm->setFrequency(_currentPeriod); }
+  extern TIM_HandleTypeDef   htim13; // SR1 Drum Agitator
+  
+  /* stop timer */
+  HAL_TIM_PWM_Stop(&htim13, TIM_CHANNEL_1);
+  
+  /* set the compare and auto-reload values */
+  __HAL_TIM_SET_COMPARE(&htim13, TIM_CHANNEL_1 , _timerBasePeriod/2);
+  __HAL_TIM_SET_AUTORELOAD(&htim13, _timerBasePeriod);
+  
+  /* restart the timer*/
+  HAL_TIM_PWM_Start(&htim13, TIM_CHANNEL_1);
 
   /* set max, min power and increment */
-  _maxPowerPercentage = FAST_MAX_PWR_PRCNT;
-  _minPowerPercentage = FAST_MIN_PWR_PRCNT;
+  _maxPowerPercentage = _fastMaxPwrPercent;
+  _minPowerPercentage = _fastMinPwrPercent;
   _powerIncrement = FAST_PWR_INCREMENT;
 
   /* set the motor current and stall threshold; only trust the new min once
      the driver has confirmed it, otherwise sync to what was last confirmed
      so _newPowerPercent doesn't desync from _currentPercent */
-  _newPowerPercent = (setCurrentPercent(FAST_MIN_PWR_PRCNT) == Motor::Status::Success) ?
+  _newPowerPercent = (setCurrentPercent(_fastMinPwrPercent) == Motor::Status::Success) ?
                       _minPowerPercentage : (uint16_t)_currentPercent;
 
   /* fast speed uses the strict confirmed stall limit */
@@ -494,10 +512,16 @@ void DrumAgitatorStepper::setFastSpeed(void)
 
 void DrumAgitatorStepper::setSlowSpeed(void)
 {
-  /* reset ramp to start from slow speed */
-  _targetPeriod = _timerBasePeriod*2;
-  _currentPeriod = RampStartPeriod;
-  if(_stepPwm) { _stepPwm->setFrequency(_currentPeriod); }
+  extern TIM_HandleTypeDef   htim13; // SR1 Drum Agitator
+  /* stop timer */
+  HAL_TIM_PWM_Stop(&htim13, TIM_CHANNEL_1);
+
+  /* set the compare and auto-reload values */
+  __HAL_TIM_SET_COMPARE(&htim13, TIM_CHANNEL_1 , _timerBasePeriod);
+  __HAL_TIM_SET_AUTORELOAD(&htim13, _timerBasePeriod*2);
+  
+  /* restart the timer*/
+  HAL_TIM_PWM_Start(&htim13, TIM_CHANNEL_1);
 
   /* set max, min power and increment */
   _maxPowerPercentage = SLOW_MAX_PWR_PRCNT;
@@ -519,10 +543,17 @@ void DrumAgitatorStepper::setSlowSpeed(void)
 
 void DrumAgitatorStepper::setSlowerSpeed(void)
 {
-  /* reset ramp to start from slow speed */
-  _targetPeriod = _timerBasePeriod*4;
-  _currentPeriod = RampStartPeriod;
-  if(_stepPwm) { _stepPwm->setFrequency(_currentPeriod); }
+  extern TIM_HandleTypeDef   htim13; // SR1 Drum Agitator
+  
+  /* stop timer */
+  HAL_TIM_PWM_Stop(&htim13, TIM_CHANNEL_1);
+
+  /* set the compare and auto-reload values */
+  __HAL_TIM_SET_COMPARE(&htim13, TIM_CHANNEL_1 , _timerBasePeriod*2);
+  __HAL_TIM_SET_AUTORELOAD(&htim13, _timerBasePeriod*4);
+  
+  /* restart the timer*/
+  HAL_TIM_PWM_Start(&htim13, TIM_CHANNEL_1);
 
   /* set max, min power and increment */
   _maxPowerPercentage = SLOWER_MAX_PWR_PRCNT;
@@ -576,57 +607,4 @@ void DrumAgitatorStepper::selfTest(){
     g_sysMon->event( MsgType::AST, EventID::DrumAgNonCrit, false, 0 );
   }
   //
-}
-
-void DrumAgitatorStepper::setTargetPeriod(uint32_t period)
-{
-  _targetPeriod = period;
-  g_sysMon->printf("DrumAgPeriod: target=%u\r", (unsigned)period);
-}
-
-DRV8711StepMode DrumAgitatorStepper::stepModeFromMicrostepDivisor(uint16_t microstepDivisor)
-{
-  switch(microstepDivisor) {
-    case 1:   return DRV8711StepMode::FullStep;
-    case 2:   return DRV8711StepMode::HalfStep;
-    case 4:   return DRV8711StepMode::MicroStep4;
-    case 8:   return DRV8711StepMode::MicroStep8;
-    case 16:  return DRV8711StepMode::MicroStep16;
-    case 32:  return DRV8711StepMode::MicroStep32;
-    case 64:  return DRV8711StepMode::MicroStep64;
-    case 128: return DRV8711StepMode::MicroStep128;
-    case 256: return DRV8711StepMode::MicroStep256;
-    default:  return DRV8711StepMode::MicroStep16;
-  }
-}
-
-void DrumAgitatorStepper::setMotorParams(uint16_t maxPowerPct, uint8_t stallThreshold, uint32_t period, uint16_t microstepDivisor)
-{
-  if(maxPowerPct > 100) { maxPowerPct = 100; }
-  _currentPercent = maxPowerPct;
-  _motor_driver->setCurrentPercent((float)maxPowerPct);
-  _motor_driver->setStallThreshold(stallThreshold);
-  _timerBasePeriod = period;
-  _stepMode = stepModeFromMicrostepDivisor(microstepDivisor);
-  _motor_driver->setStepMode(_stepMode);
-  g_sysMon->printf("DrumAgParams: maxPwr=%u%%, stallThresh=%u, period=%u, microstep=%u\r",
-                   (unsigned)maxPowerPct, (unsigned)stallThreshold, (unsigned)period, (unsigned)microstepDivisor);
-}
-
-void DrumAgitatorStepper::_rampUpdate(void)
-{
-  if(!motorActive() || !_stepPwm) { return; }
-
-  if(_currentPeriod > _targetPeriod)
-  {
-    if(_currentPeriod < _targetPeriod + RampStep)
-    {
-      _currentPeriod = _targetPeriod;
-    }
-    else
-    {
-      _currentPeriod -= RampStep;
-    }
-    _stepPwm->setFrequency(_currentPeriod);
-  }
 }

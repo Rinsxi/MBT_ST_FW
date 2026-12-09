@@ -239,12 +239,13 @@ public:
   /// Sets the driver's decay mode (DECAY).
   void setDecayMode(DRV8711DecayMode mode);
 
+  void setStallThreshold(uint8_t threshold);
+
   void setDecayTime(uint8_t time);
   void setTimeOff(uint8_t time);
   void setTripBlankTime(uint8_t time);
   void setAdaptiveBlanking(bool on);
   void setISenseGain(uint8_t gain);
-  void setStallThreshold(uint8_t threshold, uint8_t filter = 0);
 
   void setDirection(bool value);
   /// Returns the cached value of the motor direction (DIR).

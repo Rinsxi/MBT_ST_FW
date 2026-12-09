@@ -479,9 +479,6 @@ private:
   volatile unsigned int     _logLineCount;
   volatile unsigned int     _testMode;
   volatile bool             _roastRequestPending  {false};
-  volatile bool             _forceRoastEntry      {false};
-  volatile bool             _preserveBeanSlide    {false};
-  volatile bool             _genericPreheat       {false};
   volatile bool             _coolRequestPending   {false};
 
   float                     _preheatTarget;
@@ -605,7 +602,7 @@ private:
   int  appCoolTimer();
   bool beansInCooler();
   bool roastDrumInUse();
-  void setIdleConditions(bool closeBeanDrop = true);
+  void setIdleConditions();
   void coolEnd();
   void updateMaxVFDfreq();
   void testModeChange();
@@ -637,7 +634,6 @@ private:
   void phStartCool();
   void phStopCool();
   void phDone();
-  void enterRoastFromPreheat();
 
   void sendResponse(Response* response);
   void post1( MsgType const );

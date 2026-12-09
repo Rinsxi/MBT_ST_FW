@@ -63,7 +63,6 @@ void ST_PURGE_StateMachine::run(EventManager::Event event, uint32_t curTime){
   switch(currentState){
     case State::ENTRY:
       if(_stateEntry){
-        _preserveMainBlowerSpeed = false;
         if ( _kiosk->_bluCoolingTrayStepperGate != nullptr ){
           _kiosk->_bluCoolingTrayStepperGate->goToHomePosition();
         }
@@ -97,9 +96,7 @@ void ST_PURGE_StateMachine::run(EventManager::Event event, uint32_t curTime){
         case ST_PURGE_internalEventManager::Event::TRIGGER_DRUM_AG:
           // _kiosk->_drumAgitator->setDirection(Motor::State::Forward);
           _kiosk->_drumAgitator->setState( Motor::Fast );
-          if( !_preserveMainBlowerSpeed ){
-            _kiosk->_mainBlower->setSpeed(800, false);
-          }
+          _kiosk->_mainBlower->setSpeed(800, false);
           _internalTimerList[0].init(10000 * millisecond, ST_PURGE_internalEventManager::Event::BEAN_CLEAR_TIMEOUT, curTime); 
           _internalTimerList[1].init(1000 * millisecond, ST_PURGE_internalEventManager::Event::STOP_DRUM_AG, curTime); 
           _internalTimerList[2].init(7000 * millisecond, ST_PURGE_internalEventManager::Event::SLOW_BLOWER, curTime); 
@@ -116,9 +113,7 @@ void ST_PURGE_StateMachine::run(EventManager::Event event, uint32_t curTime){
           _internalTimerList[1].init(2000 * millisecond, ST_PURGE_internalEventManager::Event::STOP_DRUM_AG, curTime); 
           break;
         case ST_PURGE_internalEventManager::Event::SLOW_BLOWER:
-          if( !_preserveMainBlowerSpeed ){
-            _kiosk->_mainBlower->setSpeed(300, false);
-          }
+          _kiosk->_mainBlower->setSpeed(300, false);
           break;
         case ST_PURGE_internalEventManager::Event::BEAN_CLEAR_TIMEOUT:
           //if beans are hot, enter cooling,
@@ -135,7 +130,6 @@ void ST_PURGE_StateMachine::run(EventManager::Event event, uint32_t curTime){
 
     case State::EXIT:
       // HSM_LOG("");
-      _preserveMainBlowerSpeed = false;
       _kiosk->_beanDrop->execOK(BeanGate::CLOSE);
       _internalEventManager.clearAllEvents();
       //disable all timers
@@ -167,6 +161,5 @@ void ST_PURGE_StateMachine::run(EventManager::Event event, uint32_t curTime){
 void ST_PURGE_StateMachine::dropBeans(){
   currentState = State::BEANS_DROPPING;
   _stateEntry = true;
-  _preserveMainBlowerSpeed = true;
 }
 

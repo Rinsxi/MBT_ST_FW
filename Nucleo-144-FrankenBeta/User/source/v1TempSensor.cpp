@@ -36,13 +36,13 @@ V1TempSensor::V1TempSensor(Name name) :
 
   switch (name ){
 
-    case TEMP_INLET :                 tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(851);  break;
-    case TEMP_FRONT_BEAN_PROBE:       tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(851);  break;
-    case TEMP_HEATER_OUT:             tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(851);  break;
-    case TEMP_BLWR_INLT:              tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(851);  break;
+    case TEMP_INLET :                 tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(725);  break;
+    case TEMP_FRONT_BEAN_PROBE:       tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(542);  break;
+    case TEMP_HEATER_OUT:             tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(905);  break;
+    case TEMP_BLWR_INLT:              tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(671);  break;
     case TEMP_CAT_OUT:                tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(851);  break;
-    case TEMP_DRUM_SKIN_BOTTOM:       tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(851);  break;
-    case TEMP_DRUM_REAR:              tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(851);  break;
+    case TEMP_DRUM_SKIN_BOTTOM:       tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(500);  break;
+    case TEMP_DRUM_REAR:              tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(542);  break;
 
 
     default:                          tCs[int(name)].minTempC = Constants::minTempC(Config::id());   tCs[int(name)].maxTempC = Units::degFtoC(1832); break;

@@ -95,9 +95,6 @@ class HighVoltage{
     // to debounce the noisey active on v1.3
     void pollTask();
 
-    // Pull PC5 low for at least 1s. Idle is high; pollTask() releases it.
-    void pulsePreheatTrigger();
-
     /*
     *  IMPORTANT NOTE: The datasheet for the AZ2705 states that the
     *  the maxium Operate Time for this relay is 30ms. This means that we 
@@ -133,13 +130,6 @@ class HighVoltage{
     DigitalOutput *_holdFFd, *_momentaryClk;
     Opto          *_active, *_momentaryIn;
     bool          _goToOn                   {false};
-
-    // Shop roaster preheat trigger (PC5): driven high from reset
-    // (BeanLoadTriggerHoldHigh) and held high here. Pulled low for at
-    // least 1s when preheat is entered. Released in pollTask().
-    DigitalOutput *_preheatTrigger {new DigitalOutput(GPIO::PC5, true, true)};
-    bool           _preheatTriggerPulseActive {false};
-    uint32_t       _preheatTriggerPulseStartTime {0};
 
     // pollTask()
     bool          _activeResult, _activePrevious;

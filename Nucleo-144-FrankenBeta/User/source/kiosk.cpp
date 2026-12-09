@@ -24,6 +24,7 @@
 #include "stmGpio.h"
 #include "systemMonitor.h"
 #include "interruptLog.h"
+#include "stallMonitor.h"
 #include "modbus.h"
 #include "motor.h"
 #include "mainBlower.h"
@@ -118,8 +119,6 @@ Kiosk::Kiosk(Config *config)
   _preCoolNeeded(false),
   _testMode(0),
   _roastRequestPending(false),
-  _forceRoastEntry(false),
-  _genericPreheat(false),
   _roastDrumBusy(false),
   _preheatTarget(0.0),
   _previousPreheatTarget(0.0),
@@ -238,8 +237,8 @@ Kiosk::Kiosk(Config *config)
   //ensure BLDCs don't drive on startup
   _mainBlowerDrvOff        = new DigitalOutput(GPIO::MB_DRVOFF_GPIO);
   _exhaustDrvOff           = new DigitalOutput(GPIO::EB1_DRVOFF_GPIO);
-  _mainBlowerDrvOff->set();
-  _exhaustDrvOff->set();
+  _mainBlowerDrvOff->set(); 
+  _exhaustDrvOff->set();    
 
   //SubStateMachines
   _ST_Reset       =  new  ST_RESET_StateMachine(       &_eventRingBuffer,  this);
@@ -632,7 +631,7 @@ Kiosk::Kiosk(Config *config)
                                 _airDeltaAverage,
                                 Units::degFtoC(Constants::tempPreheatMaxAirDefaultF(Config::id()))
         );
-  _airController->setMaxDutyCycle(1000);
+  _airController->setMaxDutyCycle(Constants::maxAirHeaterDutyCycle(Config::id(), _acVoltage->vIn() ));
 
 
   // The strap heaters are used to boost the drum skin temperature up when commanded.
@@ -958,28 +957,24 @@ Kiosk::Kiosk(Config *config)
       _drumAgitatorDriver = new DRV8711_StepperDriver(g_halHandles->spi3BusHandle, drumAgPins, true);//use pwm signal to step
     }
 
-    HwPwm * drumAgStepPwm = new HwPwm(
-      HwPwm::DRUM_AGITATOR,
-      g_halHandles->tim13DrumAgitatorHandle,
-      TIM_CHANNEL_1,
-      DrumAgitatorStepper::RampStartPeriod,
-      false);
-
+    uint32_t period = 0;
     switch (Constants::drumAgitatorISenseVal(Config::id())){
       case int(DrumAgitatorStepper::ISense::R_30_mOhm):
-        _drumAgitator = new DrumAgitatorStepper(_drumAgitatorDriver, DrumAgitatorStepper::ISense::R_30_mOhm, drumAgStepPwm);
+        // 1/64 microstep. Half the old 1/32 period so shaft speed is unchanged.
+        period = 3308;
+        _drumAgitator = new DrumAgitatorStepper(_drumAgitatorDriver, DrumAgitatorStepper::ISense::R_30_mOhm, period);
         break;
 
       case int(DrumAgitatorStepper::ISense::R_100_mOhm):
-        _drumAgitator = new DrumAgitatorStepper(_drumAgitatorDriver, DrumAgitatorStepper::ISense::R_100_mOhm, drumAgStepPwm);
+        // 1/128 microstep. Half the old 1/64 period so shaft speed is unchanged.
+        period = 1654;
+        _drumAgitator = new DrumAgitatorStepper(_drumAgitatorDriver, DrumAgitatorStepper::ISense::R_100_mOhm, period);
         break;
       default:
       {
         //!TODO: add default case
       }
     }
-    drumAgStepPwm->setFrequency(DrumAgitatorStepper::RampStartPeriod);
-
 
     _electronicsCoolingFan = new DigitalOutput( GPIO::CF_12V_ENA_GPIO );
     _electronicsCoolingFan->on();
@@ -1089,6 +1084,7 @@ void Kiosk::run() {
   // Start the watch dog
   //
   MX_IWDG_Init();
+  StallMonitor::start();
 
   if(_enableMemoryProtectionUnit)
   {
@@ -1101,6 +1097,7 @@ void Kiosk::run() {
     if( not _disable_IWDG )
     {
       __HAL_IWDG_RELOAD_COUNTER(g_halHandles->iwdgHandle);
+      StallMonitor::feed();
     };
 
     // process new command if available
@@ -1193,6 +1190,19 @@ void Kiosk::run() {
     {
       pollTime = nowTime;
       this->statePollTask();
+
+      if (_hostSerialPort != nullptr)
+      {
+        _hostSerialPort->logNewErrors("Host");
+      }
+
+      if (_bluSerialPort != nullptr)
+      {
+        _bluSerialPort->logNewErrors("BLU");
+      }
+
+      StallMonitor::logReport();
+
       //coolBeans used to be called here, now it is managed in runHSM
       if(_mainBlower != nullptr)
       {
@@ -2404,29 +2414,6 @@ void Kiosk::executeCommand(Cmd cmd, Response& response) {
           }
           break;
         }
-        case Cmd::SET_DRUMAG_PARAMS:
-          /*  Usage: mot 0 sdap maxPct stallThresh period microstep
-              default: mot 0 sdap 50 0 8438 8
-           */
-          if(_drumAgitator && _drumAgitatorDriver)
-          {
-            uint16_t maxPct      = (uint16_t)cmd.param(0)->intValue();
-            uint8_t  stallThresh = (uint8_t) cmd.param(1)->intValue();
-            uint32_t period      = (uint32_t)cmd.param(2)->intValue();
-            uint16_t microstep   = (uint16_t)cmd.param(3)->intValue();
-            static_cast<DrumAgitatorStepper*>(_drumAgitator)->setMotorParams(maxPct, stallThresh, period, microstep);
-            err = Cmd::OK;
-          }
-          break;
-
-        case Cmd::SET_DRUMAG_PERIOD:
-          if(_drumAgitator){
-            uint32_t period = (uint32_t)cmd.param(0)->intValue();
-            static_cast<DrumAgitatorStepper*>(_drumAgitator)->setTargetPeriod(period);
-            err = Cmd::OK;
-          }
-          break;
-
         case Cmd::SET_REG:
         case Cmd::GET_REG:
           {
@@ -2537,43 +2524,6 @@ void Kiosk::executeCommand(Cmd cmd, Response& response) {
             }
             break;
         }
-
-        case Cmd::GET_MOTOR_MIN_DUTY_CYCLE:
-        case Cmd::SET_MOTOR_MIN_DUTY_CYCLE:
-        case Cmd::GET_MOTOR_MAX_DUTY_CYCLE:
-        case Cmd::SET_MOTOR_MAX_DUTY_CYCLE:
-          {
-            if( unitNum < 0
-                || unitNum >= int(Cmd::Motors::NUM_UNITS)
-                || nullptr == _bldcMotorList[unitNum]
-              )
-            {
-              err = Cmd::INVALID_UNIT_NUM;
-              break;
-            }
-            MCT8329a_BldcDriver * motor = _bldcMotorList[unitNum];
-            if( cmdName == Cmd::GET_MOTOR_MIN_DUTY_CYCLE )
-            {
-              response.addIntVal( motor->getMinSpeedPct10x() );
-              err = Cmd::OK;
-            }
-            else if( cmdName == Cmd::SET_MOTOR_MIN_DUTY_CYCLE )
-            {
-              motor->setMinSpeedPct10x( (uint32_t)cmd.param(0)->intValue() );
-              err = Cmd::OK;
-            }
-            else if( cmdName == Cmd::GET_MOTOR_MAX_DUTY_CYCLE )
-            {
-              response.addIntVal( motor->getMaxSpeedPct10x() );
-              err = Cmd::OK;
-            }
-            else // SET_MOTOR_MAX_DUTY_CYCLE
-            {
-              motor->setMaxSpeedPct10x( (uint32_t)cmd.param(0)->intValue() );
-              err = Cmd::OK;
-            }
-            break;
-          }
         
         default:
           err = Cmd::INVALID_CMD_NAME;
@@ -3166,11 +3116,9 @@ void Kiosk::executeCommand(Cmd cmd, Response& response) {
           break;
 
         case Cmd::GET_TRAY_STATUS:
-        /* bcp 0 gts */
           response.addIntVal(_tray->getStatus());
           break;
         case Cmd::EMPTY_TRAY:
-        /* bcp 0 et */
           g_sysMon->printf("Empty Tray command received\r");
           _tray->empty();
           break;
@@ -3336,39 +3284,6 @@ void Kiosk::executeCommand(Cmd cmd, Response& response) {
               break;
           }
           break;
-        case Cmd::SET_PID_COEFFICIENTS:
-          switch(unitNum){
-            case PID::AIR_CONTROLLER:
-            case PID::ROAST_LIMITER:
-            case PID::BLOWER_LIMITER:
-              _pids[unitNum]->setPIDCoefficients(
-                cmd.param(0)->intValue(),
-                cmd.param(1)->intValue(),
-                cmd.param(2)->intValue()
-                );
-              break;
-            case 0:
-            default:
-              err = Cmd::INVALID_UNIT_NUM;
-              break;
-          }
-          break;
-        case Cmd::GET_PID_COEFFICIENTS:
-          switch(unitNum){
-            case PID::AIR_CONTROLLER:
-            case PID::ROAST_LIMITER:
-            case PID::BLOWER_LIMITER:
-              _pids[unitNum]->getParams(kp,ki,kd);
-              break;
-            case 0:
-            default:
-              err = Cmd::INVALID_UNIT_NUM;
-              break;
-          }
-          response.addIntVal(kp);
-          response.addIntVal(ki);
-          response.addIntVal(kd);
-          break;
         case Cmd::SET_EXP_PERR_MULT:
           _roastLimiter->pErrMult( cmd.param(0)->intValue() );
           break;
@@ -3422,10 +3337,11 @@ void Kiosk::executeCommand(Cmd cmd, Response& response) {
             case PID::AIR_CONTROLLER:
             case PID::ROAST_LIMITER:
             case PID::BLOWER_LIMITER:
+              _pids[unitNum]->setMaxTemp(cmd.param(0)->intValue());
+              break;
             default:
               break;
           }
-            _pids[unitNum]->setMaxTemp(cmd.param(0)->intValue());
           break;
         case Cmd::GET_HEAT_TEMP:
           switch(unitNum){
@@ -3517,18 +3433,6 @@ void Kiosk::executeCommand(Cmd cmd, Response& response) {
           }
           if(_pids[unitNum]){
             response.addIntVal((_pids[PID::Name(unitNum)]->getMaxDutyCycle())/10);
-          }
-          break;
-        case Cmd::GET_LIMITER_MAX_DUTY_CYCLE:
-          switch(unitNum){
-            case PID::ROAST_LIMITER:
-            case PID::BLOWER_LIMITER:
-              if(_pids[unitNum]){
-                response.addIntVal(_pids[PID::Name(unitNum)]->getMaxDutyCycle());
-              }
-              break;
-            default:
-              break;
           }
           break;
         case Cmd::SET_HEAT_AC_POWER:
@@ -3658,15 +3562,7 @@ void Kiosk::executeCommand(Cmd cmd, Response& response) {
         case Cmd::BLU_EXIT_BEANS_FROM_TRAY:
           bluCmd  = BluLoader::EXIT_BEANS_FROM_TRAY;
           response.addIntVal(0);
-          break;
-        case Cmd::BLU_SHAKE_TRAY:
-          if ( this->_bluCoolingTrayStepperGate != nullptr ){
-              this->_bluCoolingTrayStepperGate->levelBeans();
-              g_sysMon->printf(MsgType::INFO, "BLU command received, tray level shake\r");
-          }
-          bluCmd = BluLoader::IGNORED;
-          response.addIntVal(0);
-          break;
+          break;     
         case Cmd::BLU_WAKE_TRAY_MOTOR:
           if ( this->_bluCoolingTrayStepperGate != nullptr ){
               this->_bluCoolingTrayStepperGate->goToHomePosition();
@@ -3732,7 +3628,7 @@ void Kiosk::executeCommand(Cmd cmd, Response& response) {
             else {
               g_sysMon->printf(MsgType::INFO, "autocollector home offset set to %d\r", homeOffset);
               if ( this->_bluCoolingTrayStepperGate != nullptr ){
-                this->_bluCoolingTrayStepperGate->closeToSensorHome();
+                this->_bluCoolingTrayStepperGate->closeManually();
               }
             }
             
@@ -3760,12 +3656,14 @@ void Kiosk::executeCommand(Cmd cmd, Response& response) {
 }
 
 void Kiosk::resetProcessor() {
+  StallMonitor::stop();
   _delayTimer->delay_ms(2000);
   HAL_NVIC_SystemReset();
 }
 
 void Kiosk::shutDownSystem() {
 
+  StallMonitor::stop();
   g_sysMon->printf("shutDownSystem()\r");
   // wait -- this gives host PC time to do any clean up before it loses power
   _delayTimer->delay_ms(_systemShutdownDelay_sec * 1000);
@@ -4044,7 +3942,6 @@ Kiosk::cmdStateChange(
           g_sysMon->printf("Command %s rejected. Check alerts.\r", strStates[stateVal]);
           err = Cmd::ROASTER_CRITICAL_FAILURE;
         }else{
-          _genericPreheat = genericPreheat;
           _roastRequestPending = not genericPreheat;
           this->state(stateVal);
         }
@@ -4055,11 +3952,6 @@ Kiosk::cmdStateChange(
         if( g_sysMon->isRoasterInCriticalFailure( EventSeverity::RoastBlocked, true ) ){
           g_sysMon->printf("Command %s rejected. Check alerts.\r", strStates[stateVal]);
           err = Cmd::ROASTER_CRITICAL_FAILURE;
-        }else if( this->state() == ST_PREHEAT ){
-          /* Already preheating: SST 5 enters roast on the next loop, conditions or not. */
-          _roastRequestPending = true;
-          _forceRoastEntry = true;
-          g_sysMon->printf("Entering roast now\r");
         }else{
           _roastRequestPending = true;
           g_sysMon->printf("Roast Request Pending\r");

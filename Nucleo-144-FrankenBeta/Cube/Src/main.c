@@ -170,31 +170,6 @@ static bool BoardHasHseCrystal(void)
   return rev >= Config::COMBO_BD_1;
 }
 
-/* Drive one GPIOC pin high before it is an output. ODR resets to 0, so
-   enabling the driver first would drive the pin low. pinIndex is 0..15. */
-static void holdGpioCHigh(uint32_t pinIndex)
-{
-  uint32_t const shift = pinIndex * 2U;
-
-  GPIOC->PUPDR = (GPIOC->PUPDR & ~(3U << shift)) | (1U << shift);
-  GPIOC->BSRR = (1U << pinIndex);
-  GPIOC->OTYPER &= ~(1U << pinIndex);
-  GPIOC->OSPEEDR &= ~(3U << shift);
-  GPIOC->MODER = (GPIOC->MODER & ~(3U << shift)) | (1U << shift);
-}
-
-/* PC4 bean-load trigger and PC5 preheat-entry trigger. Both idle high.
-   Called from Reset_Handler, before .data/.bss init, and again from
-   main() so a later boot path cannot leave either pin floating. */
-extern "C" void BeanLoadTriggerHoldHigh(void)
-{
-  RCC->AHB1ENR |= RCC_AHB1ENR_GPIOCEN;
-  (void)RCC->AHB1ENR;
-
-  holdGpioCHigh(4);
-  holdGpioCHigh(5);
-}
-
 /* USER CODE END 0 */
 
 
@@ -209,7 +184,6 @@ int main(void)
 {
    //int rval;
   /* USER CODE BEGIN 1 */
-  BeanLoadTriggerHoldHigh();
 
   /* USER CODE END 1 */
 
@@ -1375,7 +1349,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
   if (g_interruptRecipients) {
 
     if (htim == g_halHandles->motorInterruptTimer){
-      if (kiosk->_drumAgitatorDriver){
+      if (kiosk && kiosk->_drumAgitatorDriver){
         kiosk->_drumAgitatorDriver->runMotor();
         kiosk->_beanLoadStepperGate->runMotor();
         kiosk->_beanSlideStepperGate->runMotor();

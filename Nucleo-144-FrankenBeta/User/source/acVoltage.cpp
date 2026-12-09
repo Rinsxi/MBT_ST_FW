@@ -178,12 +178,7 @@ AcVoltage::pollTask()
         {
           _doVrmsMeasurement = false;
 
-
-          //!TODO: uncomment when ready to do dynamic Vrms calculation
-          // float Vrms = Vrms_f_Irms(_liveIrms);
-
-          /*  hardcode Vrms */
-          float Vrms = 120.0f;
+          float Vrms = Vrms_f_Irms(_liveIrms);
 
           if( Vrms > ( VrmsMin - 5 ) && Vrms < ( VrmsMax + 2 ) )
           {

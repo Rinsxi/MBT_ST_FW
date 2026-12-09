@@ -342,21 +342,4 @@ HighVoltage::pollTask()
         _sequenceCounter++;
       }
   }
-
-  // Release PC5 once at least one full second has elapsed. pollTask()
-  // runs every 100ms, so elapsed time keeps the low pulse at >=1s
-  // even if preheat was entered just before this tick.
-  if( _preheatTriggerPulseActive
-      && (DelayTimer::time() - _preheatTriggerPulseStartTime) >= (1000 * DelayTimer::One_msec()) )
-  {
-    _preheatTrigger->on();
-    _preheatTriggerPulseActive = false;
-  }
-}
-
-void HighVoltage::pulsePreheatTrigger()
-{
-  _preheatTrigger->off();
-  _preheatTriggerPulseStartTime = DelayTimer::time();
-  _preheatTriggerPulseActive = true;
 }

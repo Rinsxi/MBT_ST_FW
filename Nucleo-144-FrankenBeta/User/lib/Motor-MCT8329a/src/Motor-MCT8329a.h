@@ -311,9 +311,6 @@ public:
     }
   }
 
-  uint32_t getMinSpeedPct10x() const { return _minSpeedPct10x; }
-  uint32_t getMaxSpeedPct10x() const { return _maxSpeedPct10x; }
-
   void setClampDutyCyclePct10x(uint32_t clampDutyCycle)
   {
     if(clampDutyCycle > 1000 )
@@ -745,9 +742,7 @@ class BodineMotor : public MCT8329a_BldcDriver {
     };
 
     uint32_t const  MinSpeedPct10x        {200};
-    //!TODO: making Bodine Motor max speed at 600, this can be changed using setMaxSpeedPct10x
-    
-    uint32_t const  MaxSpeedPct10x        {600};
+    uint32_t const  MaxSpeedPct10x        {1000};
     uint32_t const  ClampDutyCyclePct10x  {1000};
   
 };

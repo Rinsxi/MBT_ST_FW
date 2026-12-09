@@ -207,10 +207,9 @@ PID::Error PID::doPid(float const tempC)
          ((PID::AIR_CONTROLLER == _name) 
           && (_tempC > (((_maxTemp > 0) ? _maxTemp : _maxTarget) + Units::deltaFtoC(Constants::defaultAirCutOffDeltaF(Config::id())))
          ))
-    )
-    {
+    ){
       out = 0;
-      /* Keep the integrator through the cutoff so PWM recovers quickly after overtemp clears */
+      _cs.intPErr = 0;
     }
   }
 
@@ -309,14 +308,4 @@ PID::logParams(){
   g_sysMon->printf("PID::%-18s: Kp=%5d, Ki=%5d, Kd=%5d, Kff=%7d, KlookAhead=%3ds\r",
       nameStr[_name], _kp, _ki, _kd, _kFeedForward, _kFFLookAhead );
 }
-
-
-void PID::setPIDCoefficients(int kp, int ki, int kd)
-{
-  _kp = kp; _kpDefault = kp;
-  _ki = ki; _kiDefault = ki;
-  _kd = kd; _kdDefault = kd;
-  logParams();
-}
-
 

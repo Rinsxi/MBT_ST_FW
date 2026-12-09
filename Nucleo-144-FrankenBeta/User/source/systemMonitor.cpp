@@ -312,6 +312,7 @@ SystemMonitor::_failedDispatch( SysMessage const &msg ){
     case EventID::DrumAgMotorStall:
     case EventID::PreheatTimeout:
     case EventID::PreheatTimeoutMax:
+    case EventID::PreheatOverheat:
     case EventID::HeaterShortedCrit:
       setEvent( ActionEvents::ShutdownDrum );
       break;

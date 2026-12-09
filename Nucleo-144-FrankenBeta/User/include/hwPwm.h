@@ -42,7 +42,6 @@ public:
 
   // setters
   void auotReloadReg(const int val) { __HAL_TIM_SET_AUTORELOAD(_timer, val); };
-  void setFrequency(uint32_t periodTicks);
   void  setDutyCycle(float dutyCycle_pctx10);
 
   void start();

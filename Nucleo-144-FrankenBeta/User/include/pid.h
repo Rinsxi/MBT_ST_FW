@@ -124,7 +124,6 @@ public:
   };
   void setTempSensor(TempSensor *t1, TempSensor *t2) {_tempSensor = t1; _secondSensor = t2;};
   void setCoefficients(int c1, int c2) {_coefficient[0] = c1; _coefficient[1] = c2;};
-  void setPIDCoefficients(int kp, int ki, int kd);
 
   virtual int getMaxDutyCycle() { return int(this->_maxDutyCycle + 0.5);};
 

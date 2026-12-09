@@ -9,6 +9,7 @@
 #include <string.h>  // for memcpy
 #include "errorHandler.h"
 #include "halHandles.h"
+#include "systemMonitor.h"
 
 extern ErrorHandler* g_errorHandler;
 extern HalHandles*   g_halHandles;
@@ -63,7 +64,9 @@ SerialPortAsync::SerialPortAsync(Name name, DigitalOutput* dePin, DigitalOutput*
   }
 
   // begin listening for read input
-  if (!writeOnly) {
+  //! TODO: #224 Start reception once the interrupt callbacks are registered
+  _readsEnabled = !writeOnly;
+  if (_readsEnabled) {
     this->initiateRead();
   }
 }
@@ -277,91 +280,113 @@ void SerialPortAsync::getErrorCounts(int& parityErrorCount,
 
 void SerialPortAsync::resetErrorCounts()
 {
-  _parityErrorCount      = 0;
-  _noiseErrorCount       = 0;
-  _frameErrorCount       = 0;
-  _readOverrunErrorCount = 0;
-  _unknownErrorCount     = 0;
+    _errorISRcount = 0;
+    _loggedErrorCount = 0;
+    _parityErrorCount = 0;
+    _noiseErrorCount = 0;
+    _frameErrorCount = 0;
+    _readOverrunErrorCount = 0;
+    _unknownErrorCount = 0;
 }
 
 void SerialPortAsync::halErrorOccurred_ISR(uint32_t halErrorCode)
 {
-  HAL_UART_DeInit(_halHandle);  // Deinitialize UART
-  HAL_UART_Init(_halHandle);    // Reinitialize UART
+    //! TODO: #224 Clear the error flags and re-arm, without re-initialising
+    HAL_UART_StateTypeDef const transmitState = _halHandle->gState;
+    HAL_UART_DeInit(_halHandle); // Deinitialize UART
+    HAL_UART_Init(_halHandle);   // Reinitialize UART
 
-  if(halErrorCode){
-    _lastUartError = halErrorCode;
-  }
+    /* The re-init marks the transmitter idle but leaves its interrupt enabled,
+       so a transmit in progress gets its busy state back and carries on. */
+    switch (transmitState)
+    {
+    case HAL_UART_STATE_BUSY_TX:
+    case HAL_UART_STATE_BUSY_TX_RX:
+        _halHandle->gState = transmitState;
+        break;
+    case HAL_UART_STATE_RESET:
+    case HAL_UART_STATE_READY:
+    case HAL_UART_STATE_BUSY:
+    case HAL_UART_STATE_BUSY_RX:
+    case HAL_UART_STATE_TIMEOUT:
+    case HAL_UART_STATE_ERROR:
+        break;
+    }
 
-  _errorISRcount++;
+    if (halErrorCode)
+    {
+        _lastUartError = halErrorCode;
+    }
 
-#ifdef LOGIC_ANALYZER_DEBUG
-  _testSync->on();
-#endif
-  if(halErrorCode){
-    _lastUartError = halErrorCode;
-  }
-
-  // make a note of the error and clear it; note that the errorCode may contain
-  //   more than one error
-  bool errorTypeUnknown = true;
-  if (halErrorCode & HAL_UART_ERROR_PE) {
-    errorTypeUnknown = false;
-    _parityErrorCount++;
-    __HAL_UART_CLEAR_PEFLAG(_halHandle);
-  }
-  if (halErrorCode & HAL_UART_ERROR_NE) {
-    errorTypeUnknown = false;
-    _noiseErrorCount++;
-    __HAL_UART_CLEAR_NEFLAG(_halHandle);
-  }
-  if (halErrorCode & HAL_UART_ERROR_FE) {
-    errorTypeUnknown = false;
-    _frameErrorCount++;
-    __HAL_UART_CLEAR_FEFLAG(_halHandle);
-  }
-  if (halErrorCode & HAL_UART_ERROR_ORE) {
-    errorTypeUnknown = false;
-    _readOverrunErrorCount++;
-    __HAL_UART_CLEAR_OREFLAG(_halHandle);
-  }
-  if (errorTypeUnknown) {
-    _unknownErrorCount++;
-    // this call is technically for the parity error flag, but it will clear
-    //   all error flags.  See its definition; see also the datasheet regarding
-    //   how to clear the various UART error flags.
-    __HAL_UART_CLEAR_PEFLAG(_halHandle);
-  }
-
-  //In the case of the non-blocking error ( see stm32f4xx_hal_uart.c), HAL will set the
-  //halErrorCode to HAL_UART_ERROR_NONE, but the error flag are sill set and the rcv interrupt
-  //is enabled ( USART_CR1_RXNEIE).
-  //In the case of the blocking error, halErrorCode contains the correct error code, but rcv interrupt is disabled.
-  //initiateRead() will re-enable that interrupt.
-  if( halErrorCode != HAL_UART_ERROR_NONE ){
-    initiateRead();
-  }
-
-
-  g_errorHandler->registerError(ErrorHandler::HAL_UART_ERROR,__FILE__, __LINE__);
-
-  //In the case of the non-blocking error ( see stm32f4xx_hal_uart.c, HAL_UART_IRQHandler() ), HAL will set the
-  //halErrorCode to HAL_UART_ERROR_NONE, but the error flag are sill set and the rcv interrupt
-  //is enabled ( USART_CR1_RXNEIE).
-  //In the case of the blocking error, halErrorCode contains the correct error code, but rcv interrupt is disabled.
-  //initiateRead() will re-enable the rcv interrupt.
-  //PS: If in the future HAL returns a real error-code in the case of non-blocking mode, then we call initiateRead()
-  //twice. It should be ok, but better to be revisited.
-  if( halErrorCode != HAL_UART_ERROR_NONE ){
-    initiateRead();
-  }
+    _errorISRcount++;
 
 #ifdef LOGIC_ANALYZER_DEBUG
-  // This is only used for debugging with logic analyzer.
-  _timer->delay_us( 5 );
-  _testSync->off();
+    _testSync->on();
 #endif
 
+    // make a note of the error and clear it; note that the errorCode may contain
+    //   more than one error
+    bool errorTypeUnknown = true;
+    if (halErrorCode & HAL_UART_ERROR_PE)
+    {
+        errorTypeUnknown = false;
+        _parityErrorCount++;
+        __HAL_UART_CLEAR_PEFLAG(_halHandle);
+    }
+    if (halErrorCode & HAL_UART_ERROR_NE)
+    {
+        errorTypeUnknown = false;
+        _noiseErrorCount++;
+        __HAL_UART_CLEAR_NEFLAG(_halHandle);
+    }
+    if (halErrorCode & HAL_UART_ERROR_FE)
+    {
+        errorTypeUnknown = false;
+        _frameErrorCount++;
+        __HAL_UART_CLEAR_FEFLAG(_halHandle);
+    }
+    if (halErrorCode & HAL_UART_ERROR_ORE)
+    {
+        errorTypeUnknown = false;
+        _readOverrunErrorCount++;
+        __HAL_UART_CLEAR_OREFLAG(_halHandle);
+    }
+    if (errorTypeUnknown)
+    {
+        _unknownErrorCount++;
+        // this call is technically for the parity error flag, but it will clear
+        //   all error flags.  See its definition; see also the datasheet regarding
+        //   how to clear the various UART error flags.
+        __HAL_UART_CLEAR_PEFLAG(_halHandle);
+    }
+
+    // HAL_UART_Init above marks reception idle, so it is re-armed here.
+    if (_readsEnabled)
+    {
+        initiateRead();
+    }
+
+    g_errorHandler->registerError(ErrorHandler::HAL_UART_ERROR, __FILE__, __LINE__);
+
+#ifdef LOGIC_ANALYZER_DEBUG
+    // This is only used for debugging with logic analyzer.
+    _timer->delay_us(5);
+    _testSync->off();
+#endif
+}
+
+void SerialPortAsync::logNewErrors(char const *portName)
+{
+    unsigned int const count = _errorISRcount;
+    if (count != _loggedErrorCount)
+    {
+        g_sysMon->printf("%s serial port errors: %u (+%u), last code 0x%02x, parity %d noise %d"
+                         " frame %d overrun %d no code %d\r",
+                         portName, count, count - _loggedErrorCount, static_cast<unsigned int>(_lastUartError),
+                         _parityErrorCount, _noiseErrorCount, _frameErrorCount, _readOverrunErrorCount,
+                         _unknownErrorCount);
+        _loggedErrorCount = count;
+    }
 }
 
 //

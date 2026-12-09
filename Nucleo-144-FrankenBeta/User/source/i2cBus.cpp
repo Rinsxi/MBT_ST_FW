@@ -334,4 +334,75 @@ I2CBus::I2C_ClearBusyFlagErratum(I2C_HandleTypeDef* handle, uint32_t timeout)
     HAL_I2C_Init(handle);
 }
 
+void
+I2CBus::releaseBus()
+{
+  if( not this->ssEnable()
+      || nullptr == _handle
+      || nullptr == _handle->Instance
+      || nullptr == _sclPort
+      || nullptr == _sdaPort )
+  {
+    return;
+  }
+
+  uint16_t const sclPin = static_cast<uint16_t>(_sclPin);
+  uint16_t const sdaPin = static_cast<uint16_t>(_sdaPin);
+
+  if( GPIO_PIN_SET == HAL_GPIO_ReadPin(_sclPort, sclPin)
+      && GPIO_PIN_SET == HAL_GPIO_ReadPin(_sdaPort, sdaPin) )
+  {
+    return;
+  }
+
+  GPIO_InitTypeDef gpio = {0};
+  int const maxClocks = 9;
+  int clocks = 0;
+  uint32_t const edgeWait_ms = 10;
+  uint32_t const halfBit_us = 20;
+
+  CLEAR_BIT(_handle->Instance->CR1, I2C_CR1_PE);
+  HAL_I2C_DeInit(_handle);
+
+  gpio.Mode = GPIO_MODE_OUTPUT_OD;
+  gpio.Pull = GPIO_PULLUP;
+  gpio.Speed = GPIO_SPEED_FREQ_LOW;
+
+  gpio.Pin = _sclPin;
+  HAL_GPIO_Init(_sclPort, &gpio);
+  gpio.Pin = _sdaPin;
+  HAL_GPIO_Init(_sdaPort, &gpio);
+
+  // Release both lines. SDA stays an input from the slave's point of view
+  // so it can finish the byte it was sending.
+  HAL_GPIO_WritePin(_sdaPort, sdaPin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(_sclPort, sclPin, GPIO_PIN_SET);
+  DelayTimer::delay_us(halfBit_us);
+
+  for( ; clocks < maxClocks && GPIO_PIN_RESET == HAL_GPIO_ReadPin(_sdaPort, sdaPin); clocks++ )
+  {
+    HAL_GPIO_WritePin(_sclPort, sclPin, GPIO_PIN_RESET);
+    DelayTimer::delay_us(halfBit_us);
+    HAL_GPIO_WritePin(_sclPort, sclPin, GPIO_PIN_SET);
+    waitForGPIOstateTimeout(_sclPort, sclPin, GPIO_PIN_SET, edgeWait_ms);
+    DelayTimer::delay_us(halfBit_us);
+  }
+
+  // Stop: SDA rises while SCL is high.
+  HAL_GPIO_WritePin(_sdaPort, sdaPin, GPIO_PIN_RESET);
+  DelayTimer::delay_us(halfBit_us);
+  HAL_GPIO_WritePin(_sclPort, sclPin, GPIO_PIN_SET);
+  waitForGPIOstateTimeout(_sclPort, sclPin, GPIO_PIN_SET, edgeWait_ms);
+  DelayTimer::delay_us(halfBit_us);
+  HAL_GPIO_WritePin(_sdaPort, sdaPin, GPIO_PIN_SET);
+  DelayTimer::delay_us(halfBit_us);
+
+  HAL_I2C_Init(_handle);
+
+  if( nullptr != g_sysMon )
+  {
+    g_sysMon->printf( "%s released SDA after %d clocks\r", this->ssName(), clocks );
+  }
+}
+
 //eof

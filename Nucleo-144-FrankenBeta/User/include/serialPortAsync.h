@@ -54,6 +54,10 @@ public:
 
   void halErrorOccurred_ISR(uint32_t halErrorCode);
 
+  /* Logs the error count, last error code and per-error counts when the
+     count has grown since the last call; main loop only. */
+  void logNewErrors(char const *portName);
+
   unsigned int bytesReceived(bool const clear = false){
     int count = _receivedByteCount;
     if(clear) { _receivedByteCount = 0; }
@@ -100,13 +104,15 @@ private:
   uint8_t* _writeBuffer;
 
   // state
-  int _parityErrorCount;
-  int _noiseErrorCount;
-  int _frameErrorCount;
-  int _readOverrunErrorCount;
-  int _unknownErrorCount;
+  int _parityErrorCount{0};
+  int _noiseErrorCount{0};
+  int _frameErrorCount{0};
+  int _readOverrunErrorCount{0};
+  int _unknownErrorCount{0}; // error callbacks with none of the four flags
 
 
+  bool _readsEnabled{false};
+  unsigned int _loggedErrorCount{0};
   unsigned int  _receivedByteCount;
   unsigned int  _errorISRcount;
   uint32_t      _lastUartError;

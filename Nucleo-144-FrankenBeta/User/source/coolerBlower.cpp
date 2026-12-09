@@ -12,7 +12,6 @@
 
 #include "coolerBlower.h"
 #include "motor.h"
-#include "options.h"
 #include "systemMonitor.h"
 #include "units.h"
 #include "stmGpio.h"
@@ -48,25 +47,6 @@ CoolerBlower::CoolerBlower(
    if( hwPwm == NULL && hwPwmAlt == NULL ){
       g_sysMon->printf("%s Error. Must have one hwPwm non-null\r",name() );
    }
-}
-
-int CoolerBlower::getFastPwm()
-{
-  /* PWM-drive exhaust ignores the stored fast speed so ExstPct is 600,
-     and the cool dither of +25 makes the other step 625. */
-  if( g_options
-      && g_options->includes( Options::EnablePWMdriverForExhaustBlower ) )
-  {
-    return Constants::COOLER_BLOWER_PWM_DRIVE_FAST_PWM(Config::id());
-  }
-
-  int32_t coolerBlowerFast = 0;
-  g_nvStore->read( NvStore::Int_FastCoolerBlowerSpeed, coolerBlowerFast );
-  return
-      coolerBlowerFast == 0
-      ? Constants::COOLER_BLOWER_FAST_PWM(Config::id())
-      : coolerBlowerFast
-      ;
 }
 
 /**

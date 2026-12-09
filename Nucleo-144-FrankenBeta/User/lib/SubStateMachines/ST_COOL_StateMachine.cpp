@@ -81,6 +81,7 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
     case State::ENTRY:
       if(stateEntry){
         HSM_LOG("");
+        _minimumCoolingDwellRequired = false;
         //activate booster fan
         _kiosk->_coolingBoosterFan->set();
         // _kiosk->_tempSensor[TempSensor::TEMP_BEAN_COOLER]->getFValue(this->_coolingTargetTempC);
@@ -89,11 +90,9 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
         // HSM_LOG("Ambient offset value: %3.2f", this->getAmbientOffsetTargetC());
         // _coolingTargetTempC += this->getAmbientOffsetTargetC();
         g_sysMon->printf("Bean Cooling target: %3.2f F \r",Units::fDegCtoF(_coolingTargetTempC));
-        _kiosk->_mainBlower->setSpeed(Constants::COOL_ENTRY_MAIN_BLOWER_PWM(Config::id()), true);
+        _kiosk->_mainBlower->setSpeed(Constants::CO_START_VFD_PWM(Config::id()), true);
         _kiosk->_coolerBlower->setState(Motor::Fast);
         _kiosk->_bypass->goToPosition( _kiosk->_bypass->closedPos() );
-        _trayLevelShakePending = false;
-        _trayLevelShakeDone = false;
         _internalTimer2.init(1000 * millisecond, ST_COOL_internalEventManager::Event::POLL_BEAN_COOLER_TEMP, curTime, false);
         _internalTimer3.init(5000 * millisecond, ST_COOL_internalEventManager::Event::DITHER_SPEED_COMMAND, curTime, false);
       }
@@ -104,6 +103,14 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
 
     case State::DROP_BEANS:
       if(stateEntry){
+        /*
+          Capture the cooler baseline immediately before opening the bean gate.
+          Track the peak from this point through the rise-detection window so a
+          short temperature increase during the purge is not missed.
+        */
+        _kiosk->_tempSensor[TempSensor::TEMP_BEAN_COOLER]->getFValue(_currentCoolerTemp);
+        _coolerTempBeforeBeanDropC = _currentCoolerTemp;
+        _peakCoolerTempAfterBeanDropC = _currentCoolerTemp;
         _kiosk->_beanDrop->execOK(BeanGate::OPEN);
         if( !(_kiosk->_testMode & Kiosk::RoasterHotTest )){
           _kiosk->_tray->fill();
@@ -121,10 +128,8 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
           _internalTimer1.disable();
           _kiosk->_ST_Purge->run(EventManager::Event::STATE_FINISHED, curTime);
           _kiosk->_beanDrop->execOK(BeanGate::CLOSE);
-          if (!_trayLevelShakeDone) {
-            _trayLevelShakePending = true;
-          }
           _kiosk->_drumAgitator->setState( Motor::Off );
+          _kiosk->_mainBlower->setSpeed( Constants::VFD_FREQ_COOL(Config::id()), false);
           nextState = State::BEAN_TEMP_RISING;
           break;
         default:
@@ -133,12 +138,10 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
       switch(internal_event){
         case ST_COOL_internalEventManager::Event::BEAN_DROP_OPEN_TIMEOUT:
           _kiosk->_beanDrop->execOK(BeanGate::CLOSE);
-          if (!_trayLevelShakeDone) {
-            _trayLevelShakePending = true;
-          }
           _internalTimer1.init(15000  * millisecond, ST_COOL_internalEventManager::Event::BEAN_DROP_CLOSE_TIMEOUT, curTime);
           break;
         case ST_COOL_internalEventManager::Event::BEAN_DROP_CLOSE_TIMEOUT:
+          _kiosk->_mainBlower->setSpeed( Constants::VFD_FREQ_COOL(Config::id()), false);
           // _kiosk->_coolerBlower->setState(Motor::Fast);
           _kiosk->_drumAgitator->setState( Motor::Off );
           nextState = State::BEAN_TEMP_RISING;
@@ -154,13 +157,17 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
         _coolStartTime = curTime;
         /* wait for 30s before timing out */
         _internalTimer1.init(30 * 1000 * millisecond, ST_COOL_internalEventManager::Event::STATE_TIMEOUT, curTime);
-        _internalEventManager.emitEvent(ST_COOL_internalEventManager::Event::TRAY_TEMP_ABOVE_TARGET);
       }
       switch (internal_event) {
         case ST_COOL_internalEventManager::Event::STATE_TIMEOUT:
         {
           g_nvStore->write( NvStore::Int_coolDurationS, -1, true );
-          HSM_LOG("timed out waiting for bean temp to rise above target: curTemp: %d, target: %d", Units::degCtoF(_currentCoolerTemp), Units::degCtoF(_coolingTargetTempC));
+          HSM_LOG("bean drop detection timeout: baseline: %dF, peak: %dF, rise: %dF, absolute target: %dF, rise target: %dF",
+                  Units::degCtoF(_coolerTempBeforeBeanDropC),
+                  Units::degCtoF(_peakCoolerTempAfterBeanDropC),
+                  Units::deltaCtoF(_peakCoolerTempAfterBeanDropC - _coolerTempBeforeBeanDropC),
+                  Units::degCtoF(_coolingTargetTempC),
+                  Units::deltaCtoF(_beanDropMinCoolerRiseC));
           
           if( Kiosk::RoasterHotTest & _kiosk->_testMode )
           {
@@ -174,19 +181,33 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
             break;
           }
 
-          g_sysMon->event( MsgType::AST, EventID::BeanCoolingRiseTimeout, true, 0 );
-
           if( g_sysMon->isEventFailDetected( EventID::DrumEmpty, EventSeverity::AllMask ) )
           {
             /*  if a drum empty fail is detected proceed to cool beans state  */
             nextState = State::COOL_BEANS;
           }
+          else if( beanDropDetected() )
+          {
+            /*
+              A cooler rise proves the beans reached the tray, but a batch
+              that never reached the cooling target is already below the
+              normal COOL_BEANS completion threshold. Require the existing
+              minimum cooling dwell unless the tray later reaches the target.
+            */
+            _minimumCoolingDwellRequired =
+                _peakCoolerTempAfterBeanDropC < _coolingTargetTempC;
+            nextState = State::COOL_BEANS;
+          }
           else
           {
             /*
-              If DrumEmpty is not detected but the cooler temperature never rises, we may have failed to drop beans into the cooling tray.
+              If DrumEmpty is not detected, the cooler peak remains below the
+              configured cooling target, and the cooler rise remains below
+              the configured minimum, we may have failed to drop beans into
+              the cooling tray.
               Default to cooling in the drum and require the user to eject the beans manually.
            */
+            g_sysMon->event( MsgType::AST, EventID::BeanCoolingRiseTimeout, true, 0 );
             nextState = State::COOL_BEANS_IN_DRUM;
           }
           break;
@@ -198,7 +219,15 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
         }
 
         default:
-        
+          /*
+            Preserve the original transition: normal batches must first heat
+            the cooler to the configured target before COOL_BEANS can finish
+            when the temperature falls back below it. The rise criterion is
+            only a fallback when this state times out.
+          */
+          if (_currentCoolerTemp > _coolingTargetTempC){
+            _internalEventManager.emitEvent(ST_COOL_internalEventManager::Event::TRAY_TEMP_ABOVE_TARGET);
+          }
           break;
       }
       break;
@@ -206,11 +235,7 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
     case State::COOL_BEANS:
       if(stateEntry){
         HSM_LOG("");
-        /* Hold until coolStateDurationS from cool entry. Bean drop is inside that window. */
-        int elapsedS = _kiosk->_stateTick;
-        int coolS = Constants::coolStateDurationS(Config::id());
-        int remainS = (elapsedS >= coolS) ? 1 : (coolS - elapsedS);
-        _internalTimer1.init(static_cast<uint32_t>(remainS) * 1000 * millisecond, ST_COOL_internalEventManager::Event::BEANS_COOLED, curTime);
+        _internalTimer1.init(Constants::BeanCoolingTimeoutCriticalSeconds(Config::id()) * 1000 * millisecond, ST_COOL_internalEventManager::Event::STATE_TIMEOUT, curTime);
       }
       switch (internal_event) {
         case ST_COOL_internalEventManager::Event::STATE_TIMEOUT:
@@ -225,7 +250,7 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
           // uint32_t coolingDuration = _coolStartTime - curTime;
           char printStr[] {"      "};
           Units::mColonS( printStr, _kiosk->_stateTick);
-          g_sysMon->printf("Cooling interval complete at %6s, m:s\r", printStr );
+          g_sysMon->printf("Bean Cooler reached %3.2F at %6s, m:s\r",Units::fDegCtoF(_coolingTargetTempC), printStr );
           g_nvStore->write( NvStore::Int_coolDurationS, _kiosk->_stateTick, true );
           g_sysMon->event( MsgType::AST, EventID::BeanCoolingRiseTimeout, false, 0 );
 
@@ -245,7 +270,27 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
           break; 
 
         default:
+        {
+          if (_minimumCoolingDwellRequired
+              && _currentCoolerTemp >= _coolingTargetTempC)
+          {
+            /* The tray reached the target after the rise-only timeout. */
+            _minimumCoolingDwellRequired = false;
+          }
+
+          uint32_t const minimumCoolingDwellUs =
+              static_cast<uint32_t>(Constants::minCoolingTime(Config::id()))
+              * 1000U * millisecond;
+          bool const minimumCoolingDwellComplete =
+              (curTime - _coolStartTime) >= minimumCoolingDwellUs;
+
+          if (_currentCoolerTemp < _coolingTargetTempC
+              && (not _minimumCoolingDwellRequired || minimumCoolingDwellComplete))
+          {
+            _internalEventManager.emitEvent(ST_COOL_internalEventManager::Event::BEANS_COOLED);
+          }
           break;
+        }
       }
       break;
     case State::COOL_BEANS_IN_DRUM:
@@ -300,13 +345,7 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
     }
     case State::EXIT:
       HSM_LOG("");
-      /* setIdleConditions() already ran and parked the blower near off.
-         Leave preheat's speed alone when cool finishes into a running preheat. */
-      if( _kiosk->_nextState != Kiosk::ST_PREHEAT ){
-        _kiosk->_mainBlower->setSpeed(Constants::COOL_EXIT_MAIN_BLOWER_PWM(Config::id()), true);
-      }
       _coolingTargetTempC = 0; // for logging
-      _trayLevelShakePending = false;
       //clean up
       _internalEventManager.clearAllEvents();
       //disable all timers
@@ -327,6 +366,11 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
     case ST_COOL_internalEventManager::Event::POLL_BEAN_COOLER_TEMP:
       _kiosk->_tempSensor[TempSensor::TEMP_BEAN_COOLER]->getFValue(_currentCoolerTemp);
       _kiosk->_tempSensor[TempSensor::TEMP_FRONT_BEAN_PROBE]->getFValue( (_beanProbeTemp) );
+      if( (currentState == State::DROP_BEANS || currentState == State::BEAN_TEMP_RISING)
+          && _currentCoolerTemp > _peakCoolerTempAfterBeanDropC )
+      {
+        _peakCoolerTempAfterBeanDropC = _currentCoolerTemp;
+      }
       break; 
     case ST_COOL_internalEventManager::Event::DITHER_SPEED_COMMAND:
       {
@@ -338,21 +382,6 @@ void ST_COOL_StateMachine::run(EventManager::Event event, uint32_t curTime){
       }
     default:
       break;
-  }
-
-  // Beans are in the tray once the drum slide finishes closing. Shake then.
-  if (_trayLevelShakePending && !_trayLevelShakeDone) {
-    StepperGate * drumSlide = _kiosk->_beanSlideStepperGate;
-    if (!drumSlide) {
-      _trayLevelShakePending = false;
-      _trayLevelShakeDone = true;
-    } else if (!drumSlide->opening() && drumSlide->doneMoving()) {
-      BluCoolingTray * tray = _kiosk->_bluCoolingTrayStepperGate;
-      if (!tray || tray->levelBeans()) {
-        _trayLevelShakePending = false;
-        _trayLevelShakeDone = true;
-      }
-    }
   }
 
   if (currentState != nextState){
@@ -389,6 +418,12 @@ float ST_COOL_StateMachine::getFixedTempTargetC(){
       ? Constants::CoolerTemperatureFixedTargetC(Config::id()) 
       : Units::degFtoC(coolerBlowerFixedTempTargetF);
       ;
+}
+
+bool ST_COOL_StateMachine::beanDropDetected() const
+{
+  return _peakCoolerTempAfterBeanDropC >= _coolingTargetTempC
+      || (_peakCoolerTempAfterBeanDropC - _coolerTempBeforeBeanDropC) >= _beanDropMinCoolerRiseC;
 }
 // void ST_COOL_StateMachine::mainSubState(){
 //

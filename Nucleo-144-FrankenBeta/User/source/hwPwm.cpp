@@ -117,10 +117,3 @@ int32_t HwPwm::getDutyCycle() {
 
     return(_dutyCyclePwm);
 }
-
-void HwPwm::setFrequency(uint32_t periodTicks) {
-  if (_timer) {
-    __HAL_TIM_SET_AUTORELOAD(_timer, periodTicks);
-    __HAL_TIM_SET_COMPARE(_timer, _channel, periodTicks / 2);
-  }
-}

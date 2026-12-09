@@ -1,7 +1,6 @@
 #include "beanLoad.h"
 #include "StepperGate.h"
 #include "systemMonitor.h"
-#include "delayTimer.h"
 
 BeanLoad::BeanLoad(
     TYPE const            type, 
@@ -133,11 +132,6 @@ BeanLoad::execOK(const BeanGate::COMMAND command){
         break;
       case OPEN:
         g_sysMon->printf("Bean Load Open\r");
-        // Pulse the shop roaster bean-load trigger (PC4) low; released
-        // in pollTask() after a minimum of 1s
-        _beanLoadTriggerPin->off();
-        _beanLoadTriggerPulseStartTime = DelayTimer::time();
-        _beanLoadTriggerPulseActive    = true;
         break;
       case CLOSE_UNCONDITIONAL:
         g_sysMon->printf("Bean Load Close Unconditional\r");
@@ -286,17 +280,6 @@ BeanLoad::pollTask(){
       default:
         break;
     }
-  }
-
-  // Release the shop roaster bean-load trigger (PC4) once at least
-  // one full second has elapsed since it was pulled low. Using
-  // elapsed time (not just "next pollTask call") guarantees a
-  // minimum 1s pulse even if OPEN was issued right before this tick.
-  if( _beanLoadTriggerPulseActive
-      && (DelayTimer::time() - _beanLoadTriggerPulseStartTime) >= (1000 * DelayTimer::One_msec()) )
-  {
-    _beanLoadTriggerPin->on();
-    _beanLoadTriggerPulseActive = false;
   }
 
   runAST();

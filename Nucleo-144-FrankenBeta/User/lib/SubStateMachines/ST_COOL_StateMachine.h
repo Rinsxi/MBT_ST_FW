@@ -73,11 +73,13 @@ private:
   bool stateEntry {true};
   float _coolingTargetTempC {0};
   static constexpr float _safeCoolInDrumBeanTempC {Units::degFtoC(180.0f)};
+  static constexpr float _beanDropMinCoolerRiseC {Units::deltaFtoC(10.0f)};
   float _currentCoolerTemp {0};
+  float _coolerTempBeforeBeanDropC {0};
+  float _peakCoolerTempAfterBeanDropC {0};
   float _beanProbeTemp {NAN};
   bool _coolInDrumComplete {false};
-  bool _trayLevelShakePending {false};
-  bool _trayLevelShakeDone {false};
+  bool _minimumCoolingDwellRequired {false};
   uint32_t _coolStartTime;
   State currentState;
   State nextState;
@@ -87,6 +89,7 @@ private:
 
   float getAmbientOffsetTargetC();
   float getFixedTempTargetC();
+  bool beanDropDetected() const;
   ST_COOL_internalEventManager _internalEventManager = ST_COOL_internalEventManager(&_internalRingBuffer);
 
   SmartTimer _timer1 = SmartTimer(&_externalEventManager);

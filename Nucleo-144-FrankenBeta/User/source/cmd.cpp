@@ -82,8 +82,6 @@ const char * Cmd::commandNameStr(int i) {
     case SET_PID_KP:                     return "SKP";
     case SET_PID_KD:                     return "SKD";
     case SET_PID_KI:                     return "SKI";
-    case SET_PID_COEFFICIENTS:           return "SPCO";
-    case GET_PID_COEFFICIENTS:           return "GPCO";
     case SET_EXP_PERR_MULT:              return "SXPM";
     case SET_EXP_FEED_FORWARD:           return "SXFF";
     case GET_HISTORY_SIZE:               return "GHSZ";
@@ -196,8 +194,6 @@ const char * Cmd::commandNameStr(int i) {
     case RESET_ACVOLTAGE:                return "RAV";
     case CONFIGURE_STEPPERGATE:          return "CTPS";
     case SET_DRUMAG_TORQUE:              return "SDAT";
-    case SET_DRUMAG_PARAMS:              return "SDAP";
-    case SET_DRUMAG_PERIOD:              return "SDRP";
     case BLU_RESET:                      return "BRSTX";
     case BLU_GET_WEIGHT:                 return "GALWX";
     case BLU_LOAD_BEANS_INTO_HOPPER:     return "SALLX";
@@ -208,7 +204,6 @@ const char * Cmd::commandNameStr(int i) {
     case BLU_PURGE_CHUTE:                return "SALPX";
     case BLU_STOP:                       return "SASSX";
     case BLU_EXIT_BEANS_FROM_TRAY:       return "SALXX";
-    case BLU_SHAKE_TRAY:                 return "SALSH";
     case BLU_WAKE_TRAY_MOTOR:            return "WTM";
     case BLU_TRAY_OPEN:                  return "BTO";
     case BLU_TRAY_CLOSE:                 return "BTC";
@@ -237,11 +232,6 @@ const char * Cmd::commandNameStr(int i) {
     case GET_MPU_ENABLED_STATUS:         return "GMES";
     case TEST_MPU:                       return "TMPU";
     case DRUM_AGITATOR_INTERFACE:        return "DAI";
-    case GET_LIMITER_MAX_DUTY_CYCLE:     return "GMDC";
-    case GET_MOTOR_MIN_DUTY_CYCLE:       return "GMNDC";
-    case SET_MOTOR_MIN_DUTY_CYCLE:       return "SMNDC";
-    case GET_MOTOR_MAX_DUTY_CYCLE:       return "GMXDC";
-    case SET_MOTOR_MAX_DUTY_CYCLE:       return "SMXDC";
     default:                             return "UNKNOWN";
   }
 }
@@ -403,7 +393,7 @@ void Cmd::validate() {
     default:             numUnits = 0;
       break;
   }
-  if (_unitNum >= numUnits) {
+  if (_unitNum < 0 || _unitNum >= numUnits) {
     _errorCode = INVALID_UNIT_NUM;
     return;
   }
@@ -733,7 +723,6 @@ void Cmd::generateParamSpecsTable() {
 
   _specs[ROASTER][GET_BOARD_REVISION] = new ParamSpecs(0, NULL);
   _specs[ROASTER][TOGGLE_PREHEAT_LOGGING] = new ParamSpecs(0, NULL);
-
   //
   //  heater commands
   //
@@ -752,13 +741,6 @@ void Cmd::generateParamSpecsTable() {
   _specs[HEATER][SET_PID_KD] = new ParamSpecs(sz,p);
   _specs[HEATER][SET_PID_KI] = new ParamSpecs(sz,p);
 
-  sz = 3;
-  p = new ParamSpec*[sz];
-  p[0] = new ParamSpec(ParamSpec::INT, 0, 1000000);    // kp
-  p[1] = new ParamSpec(ParamSpec::INT, 0, 1000000);    // ki
-  p[2] = new ParamSpec(ParamSpec::INT, 0, 1000000);    // kd
-  _specs[HEATER][SET_PID_COEFFICIENTS] = new ParamSpecs(sz, p);
-  _specs[HEATER][GET_PID_COEFFICIENTS] = new ParamSpecs(0, NULL);
 
   sz = 1;
   p = new ParamSpec*[sz];
@@ -782,8 +764,7 @@ void Cmd::generateParamSpecsTable() {
   p[0] = new ParamSpec(ParamSpec::INT, 0, 1000); // temp (oF)
   _specs[HEATER][SET_HEAT_TEMP]  = new ParamSpecs(sz, p);
 
-  _specs[HEATER][GET_HEAT_MAX_POWER]         = new ParamSpecs(0, NULL);
-  _specs[HEATER][GET_LIMITER_MAX_DUTY_CYCLE] = new ParamSpecs(0, NULL);
+  _specs[HEATER][GET_HEAT_MAX_POWER]  = new ParamSpecs(0, NULL);
   sz = 1;
   p = new ParamSpec*[sz];
   p[0] = new ParamSpec(ParamSpec::INT, 0, 1000); // temp (oF)
@@ -931,19 +912,6 @@ void Cmd::generateParamSpecsTable() {
   p[0] = new ParamSpec(ParamSpec::INT, 0, 1000);
   _specs[MOTOR][SET_DRUMAG_TORQUE] = new ParamSpecs(sz, p);
 
-  sz = 4;
-  p = new ParamSpec*[sz];
-  p[0] = new ParamSpec(ParamSpec::INT, 0, 100);    // max power percent (0-100)
-  p[1] = new ParamSpec(ParamSpec::INT, 0, 127);    // stall threshold (0-127)
-  p[2] = new ParamSpec(ParamSpec::INT, 100, 65535); // TIM13 period (ticks, e.g. 6616=half-speed, 3308=normal)
-  p[3] = new ParamSpec(ParamSpec::INT, 1, 256);    // microstep divisor (1,2,4,8,16,32,64,128,256)
-  _specs[MOTOR][SET_DRUMAG_PARAMS] = new ParamSpecs(sz, p);
-
-  sz = 1;
-  p = new ParamSpec*[sz];
-  p[0] = new ParamSpec(ParamSpec::INT, 100, 65535); // TIM13 period (ticks)
-  _specs[MOTOR][SET_DRUMAG_PERIOD] = new ParamSpecs(sz, p);
-
   _specs[MISC][GET_COOL_DURATION_S] = new ParamSpecs(0, NULL);
 
   sz = 1;
@@ -1044,7 +1012,6 @@ void Cmd::generateParamSpecsTable() {
   _specs[BLU][BLU_PURGE_CHUTE]              = new ParamSpecs(0, NULL);
   _specs[BLU][BLU_STOP]                     = new ParamSpecs(0, NULL);
   _specs[BLU][BLU_EXIT_BEANS_FROM_TRAY]     = new ParamSpecs(0, NULL);
-  _specs[BLU][BLU_SHAKE_TRAY]               = new ParamSpecs(0, NULL);
   _specs[BLU][BLU_WAKE_TRAY_MOTOR]          = new ParamSpecs(0, NULL);
   _specs[BLU][BLU_TRAY_OPEN]                = new ParamSpecs(0, NULL);
   _specs[BLU][BLU_TRAY_CLOSE]               = new ParamSpecs(0, NULL);
@@ -1086,16 +1053,6 @@ void Cmd::generateParamSpecsTable() {
   */
   p[0] = new ParamSpec(ParamSpec::INT, 0, UINT8_MAX);
   _specs[MOTOR][DRUM_AGITATOR_INTERFACE]    = new ParamSpecs(sz, p);
-
-  _specs[MOTOR][GET_MOTOR_MIN_DUTY_CYCLE]   = new ParamSpecs(0, NULL);
-  _specs[MOTOR][GET_MOTOR_MAX_DUTY_CYCLE]   = new ParamSpecs(0, NULL);
-  sz = 1;
-  p = new ParamSpec*[sz];
-  p[0] = new ParamSpec(ParamSpec::INT, 0, 1000); // duty cycle percent * 10
-  _specs[MOTOR][SET_MOTOR_MIN_DUTY_CYCLE]   = new ParamSpecs(sz, p);
-  p = new ParamSpec*[sz];
-  p[0] = new ParamSpec(ParamSpec::INT, 0, 1000); // duty cycle percent * 10
-  _specs[MOTOR][SET_MOTOR_MAX_DUTY_CYCLE]   = new ParamSpecs(sz, p);
 }
 
 

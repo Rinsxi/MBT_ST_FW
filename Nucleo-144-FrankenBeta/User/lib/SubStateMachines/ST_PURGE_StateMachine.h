@@ -72,8 +72,6 @@ private:
   State nextState;
 
   bool _stateEntry {true};
-  /* Cool's bean drop must not replace the full-speed blower command. */
-  bool _preserveMainBlowerSpeed {false};
  
   ST_PURGE_internalEventManager _internalEventManager = ST_PURGE_internalEventManager(&_internalRingBuffer);
 
