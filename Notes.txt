@@ -1,0 +1,78 @@
+Configured authentication: Managed by agent
+
+I'll look through the firmware for the drum-bottom / bypass-heater logic and the bypass-exit temperature that counts as roast condition.
+
+List `/Users/rinlee/CLionProjects/BTSTFW`
+
+bypass
+
+roast
+
+The preheat state machine looks like the place that switches the heater to the bypass exit. I'll read that and the related temperature setpoints next.
+
+bypass.?exit|BYPASS_EXIT|drum.?bottom|DRUM_BOTTOM|roast.?condition|roastReady|roast.?ready
+
+AST_bypass|bypassExit|bypassTemp|drumBottom
+
+The drum-bottom trip looks like it just closes the bypass; the roast-ready number is the inlet PID target, possibly on the bypass-exit sensor. I’ll check how that target and alt sensor are set.
+
+setAltSensor|altSensor|_altSensor
+
+tempInletTargetC|preheatTarget|preheatInletBoostF
+
+getControlTemp|tempC\(\)|_tempC
+
+inletPID
+
+getControlTemp
+
+INLET_CONTROLLER|BLOWER_LIMITER|_blowerLimiter
+
+preheatStatus|strPreheatStatus|enum.*Preheat
+
+ASTpreheat|_roastReadyConditions|Ready
+
+setpreheatTarget|preheatTarget
+
+tempMinAuxF|tempPreheatMaxAirDefaultF
+
+degFtoC|degCtoF
+
+After drum bottom is hot, roast-ready is **not** a fixed bypass-exit °F. The firmware waits until the inlet PID (now reading bypass exit) hits **97% of 300 °C**.
+
+That is **291 °C / ~556 °F**.
+
+### Sequence
+
+1. **Drum heat** (`HEATING_DRUM_AND_INLET`) — bypass **open**, heat into the drum/inlet. Trip is drum-bottom (`TEMP_DRUM_SKIN_BOTTOM`) above the drum preheat target (default **350 °F**).
+
+2. **Bypass divert** (`HEATING_INLET`) — bypass **closes**, heater air goes to the bypass exit. Inlet PID’s alt sensor is `TEMP_BYPASS_EXIT`, and control temp is `max(inlet, bypass exit)`.
+
+3. **Roast condition** — after the bypass finishes moving, roast-ready fires when:
+
+```262:265:Nucleo-144-FrankenBeta/User/lib/SubStateMachines/ST_PREHEAT_StateMachine.cpp
+          if( _bypassMovementComplete
+              && float(_kiosk->_inletPID->tempC())/float(_kiosk->_inletPID->getTarget()) > 0.97)
+          {
+            /* inlet within 97% of target */
+```
+
+The PID target is hardcoded:
+
+```385:385:Nucleo-144-FrankenBeta/User/include/constants.h
+  static constexpr int tempInletTargetC(Config::MODEL const id)                 {return 300 ;};
+```
+
+So:
+
+| Quantity | Value |
+|---|---|
+| Inlet / bypass-exit setpoint | **300 °C (572 °F)** |
+| Gate to roast-ready | **97% of that → 291 °C (~556 °F)** |
+| Drum-bottom trip that closes bypass | preheat target, default **350 °F** |
+
+The comment in `updateInletSetpoint()` still says “a simple delta above the final roast temp.” That is stale. `tempDeltaAuxF` (170 °F) is unused here; the live setpoint is `tempInletTargetC` = 300 °C.
+
+### Not the roast target
+
+`AST_bypass(25)` at roast-ready entry is only a **BypassStuck** check: bypass exit must be at least **25 °F hotter than inlet**. That confirms the divert worked; it is not the temperature you are trying to reach.

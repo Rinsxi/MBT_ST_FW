@@ -1,0 +1,14 @@
+Nucleo_STM32F4
+*.dep
+*.ewd
+*.ewt
+settings
+*.log
+RC_*
+[A-Z]D
+P[A-Z]D
+[A-Z][0-9][0-9]*
+P[A-Z][0-9][0-9]*
+Beta*
+Debug
+debug.txt

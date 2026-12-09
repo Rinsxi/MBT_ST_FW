@@ -1,0 +1,296 @@
+PROJECT := test-make
+
+# Define a recursive wildcard function (must be defined before first use with :=)
+rwildcard=$(foreach d,$(wildcard $(1)/*),$(call rwildcard,$(d),$(2)))	\
+          $(wildcard $(1)/$(2))
+
+# add shared root folder 
+SHARED_FOLDER := ../Nucleo-144-FrankenBeta
+
+
+# Add root directories where all source from all folders are used
+ROOT_DIRS := $(SHARED_FOLDER)/User/lib
+
+
+# list of all source directories
+SOURCE_DIRS += $(SHARED_FOLDER)/Cube/Src
+SOURCE_DIRS += $(SHARED_FOLDER)/User/source
+STM32_HAL_DIR += $(SHARED_FOLDER)/Cube/Drivers/STM32F4xx_HAL_Driver/Src
+CMSIS_DIR 		+= $(SHARED_FOLDER)/Cube/Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates
+
+
+# $(info The value of SOURCE_DIRS is: $(SOURCE_DIRS))
+
+# initialize empty c list
+C_SOURCES := 
+
+# # for each directory in SOURCE_DIRS add to C_SOURCES
+# $(foreach dir,$(SOURCE_DIRS),\
+#     $(eval C_SOURCES += $(wildcard $(dir)/*.c))\
+# )
+
+# Manually add sources here
+C_SOURCES += $(SHARED_FOLDER)/Cube/Src/syscalls.c
+C_SOURCES += $(SHARED_FOLDER)/Cube/Src/main.c
+C_SOURCES += $(SHARED_FOLDER)/Cube/Src/stm32f4xx_hal_msp.c
+C_SOURCES += $(SHARED_FOLDER)/Cube/Src/stm32f4xx_hal_timebase_TIM.c
+C_SOURCES += $(SHARED_FOLDER)/Cube/Src/stm32f4xx_it.c
+C_SOURCES += $(CMSIS_DIR)/system_stm32f4xx.c
+C_SOURCES += $(STM32_HAL_DIR)/stm32f4xx_hal.c  $(STM32_HAL_DIR)/stm32f4xx_hal_adc.c  $(STM32_HAL_DIR)/stm32f4xx_hal_cortex.c  $(STM32_HAL_DIR)/stm32f4xx_hal_dma.c  $(STM32_HAL_DIR)/stm32f4xx_hal_dma_ex.c  $(STM32_HAL_DIR)/stm32f4xx_hal_flash.c  $(STM32_HAL_DIR)/stm32f4xx_hal_flash_ex.c  $(STM32_HAL_DIR)/stm32f4xx_hal_flash_ramfunc.c  $(STM32_HAL_DIR)/stm32f4xx_hal_gpio.c  $(STM32_HAL_DIR)/stm32f4xx_hal_i2c_ex.c  $(STM32_HAL_DIR)/stm32f4xx_hal_iwdg.c  $(STM32_HAL_DIR)/stm32f4xx_hal_i2c.c  $(STM32_HAL_DIR)/stm32f4xx_hal_pwr.c  $(STM32_HAL_DIR)/stm32f4xx_hal_pwr_ex.c  $(STM32_HAL_DIR)/stm32f4xx_hal_rcc.c  $(STM32_HAL_DIR)/stm32f4xx_hal_rcc_ex.c  $(STM32_HAL_DIR)/stm32f4xx_hal_spi.c  $(STM32_HAL_DIR)/stm32f4xx_hal_tim.c  $(STM32_HAL_DIR)/stm32f4xx_hal_tim_ex.c  $(STM32_HAL_DIR)/stm32f4xx_hal_uart.c
+# $(info The value of C_SOURCES is: $(C_SOURCES))
+
+
+# initialize empty cpp list
+CPP_SOURCES := 
+
+# Find all .cpp files in the 'ROOT_DIRS' directory and its subdirectories
+CPP_SOURCES := $(call rwildcard,$(ROOT_DIRS),*.cpp)
+
+# for each directory in SOURCE_DIRS add to CPP_SOURCES
+$(foreach dir,$(SOURCE_DIRS),\
+    $(eval CPP_SOURCES += $(wildcard $(dir)/*.cpp))\
+)
+
+# Exclude archived sources from compilation
+ARCHIVE_DIR := $(SHARED_FOLDER)/User/archive
+CPP_SOURCES := $(filter-out $(ARCHIVE_DIR)/%.cpp,$(CPP_SOURCES))
+
+# Manually add CPP sources here
+# $(info The value of CPP_SOURCES is: $(CPP_SOURCES))
+
+# initialize empty asm list
+ASM_SOURCES := 
+
+# Find all .s files in the 'ROOT_DIRS' directory and its subdirectories
+ASM_SOURCES := $(call rwildcard,$(ROOT_DIRS),*.s)
+
+# for each directory in SOURCE_DIRS add to ASM_SOURCES
+$(foreach dir,$(SOURCE_DIRS),\
+    $(eval ASM_SOURCES += $(wildcard $(dir)/*.s))\
+)
+
+# Manually add AS sources here
+ASM_SOURCES += $(SHARED_FOLDER)/Cube/Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/gcc/startup_stm32f429xx.s
+
+# $(info The value of ASM_SOURCES is: $(ASM_SOURCES))
+
+# add include dirs
+INCLUDE_DIRS += $(SHARED_FOLDER)/Cube/Drivers/STM32F4xx_HAL_Driver/Inc
+INCLUDE_DIRS += $(SHARED_FOLDER)/Cube/Drivers/CMSIS/Device/ST/STM32F4xx/Include
+INCLUDE_DIRS += $(SHARED_FOLDER)/Cube/Drivers/CMSIS/Include
+INCLUDE_DIRS += $(SHARED_FOLDER)/Cube/Inc
+INCLUDE_DIRS += $(SHARED_FOLDER)/User/include
+
+# Add all lib subdirectories to include path
+LIB_DIRS := $(wildcard $(SHARED_FOLDER)/User/lib/*)
+INCLUDE_DIRS += $(LIB_DIRS)
+# Also add src subdirectories within lib directories
+LIB_SRC_DIRS := $(wildcard $(SHARED_FOLDER)/User/lib/*/src)
+INCLUDE_DIRS += $(LIB_SRC_DIRS)
+
+# $(info The value of INCLUDE_DIRS is: $(INCLUDE_DIRS))
+
+
+INCLUDES_LIST := 
+# for each directory in SOURCE_DIRS add to ASM_SOURCES
+$(foreach dir,$(INCLUDE_DIRS),\
+    $(eval INCLUDES_LIST += $(wildcard $(dir)/*.h))\
+)
+# $(info The value of INCLUDES_LIST is: $(INCLUDES_LIST))
+
+
+# expand include directories and append -I
+INCLUDES := $(addprefix -I, $(INCLUDE_DIRS))
+# $(info The value of INCLUDES is: $(INCLUDES))
+
+# add path to linker script
+LDSCRIPT := ../STM32F429ZITX_FLASH.ld
+
+# Build artifact directories (inside config-specific folder)
+OBJ_DIR := obj
+DEP_DIR := dep
+SU_DIR := su
+
+# Convert ../path/to/file.ext into path/to/file.ext for mirrored output trees
+REL_C_SOURCES := $(patsubst ../%,%,$(filter %.c,$(C_SOURCES)))
+REL_CPP_SOURCES := $(patsubst ../%,%,$(filter %.cpp,$(CPP_SOURCES)))
+REL_ASM_SOURCES := $(patsubst ../%,%,$(filter %.s,$(ASM_SOURCES)))
+
+# Object files for both C/C++ and assembly files
+OBJ_FILES += $(addprefix $(OBJ_DIR)/,$(REL_C_SOURCES:.c=.o))
+OBJ_FILES += $(addprefix $(OBJ_DIR)/,$(REL_CPP_SOURCES:.cpp=.o))
+OBJ_FILES += $(addprefix $(OBJ_DIR)/,$(REL_ASM_SOURCES:.s=.o))
+
+# Dependency files generated by compiler
+DEP_FILES += $(addprefix $(DEP_DIR)/,$(REL_C_SOURCES:.c=.d))
+DEP_FILES += $(addprefix $(DEP_DIR)/,$(REL_CPP_SOURCES:.cpp=.d))
+DEP_FILES += $(addprefix $(DEP_DIR)/,$(REL_ASM_SOURCES:.s=.d))
+
+dep_from_obj = $(DEP_DIR)/$(patsubst $(OBJ_DIR)/%.o,%.d,$1)
+su_from_obj = $(SU_DIR)/$(patsubst $(OBJ_DIR)/%.o,%.su,$1)
+# $(info The value of OBJ_FILES is: $(OBJ_FILES))
+
+
+# Target name
+TARGET = firmware
+
+# ARM Toolchain paths
+TOOLCHAIN_PATH := 
+CC 		:= arm-none-eabi-gcc
+CXX 	:= arm-none-eabi-g++
+OBJCOPY := arm-none-eabi-objcopy
+SIZE 	:= arm-none-eabi-size
+AS 		:= arm-none-eabi-gcc
+LD 		:= arm-none-eabi-g++
+
+# Target CPU settings (adjust MCU/CPU as needed)
+MCU := cortex-m4
+CPU := -mcpu=$(MCU)
+ARCH := -mthumb
+CSTD := -std=gnu11
+CPPSTD := -std=gnu++20
+HAL_DRIVER := -DUSE_HAL_DRIVER
+PROCESSOR_FAMILY := -DSTM32F429xx
+
+# !TODO: determine what this is and why its needed
+# CYLCOMATIC_COMPLEXITY := -fcyclomatic-complexity
+CYLCOMATIC_COMPLEXITY :=
+
+# Configuration-specific flags (OPTIMIZATION, DEBUG_INFO, BUILD) must be defined in config Makefile
+# before including this file. Example:
+#   OPTIMIZATION := -O2
+#   DEBUG_INFO := -g0
+#   BUILD := -DRELEASE
+BUILD_CONFIG ?= UNKNOWN
+BOARD_NAME ?= Nucleo-144-FrankenBeta
+# Product name stamped into artifact filenames (SR = Shop Roaster)
+PRODUCT_NAME ?= SR
+
+ifeq ($(OS),Windows_NT)
+PYTHON ?= py -3
+else
+PYTHON ?= python3
+endif
+
+PRE_BUILD_SCRIPT := ../Tools/build_scripts/pre_build.py
+POST_BUILD_SCRIPT := ../Tools/build_scripts/post_build.py
+
+# CFLAGS, CPPFLAGS, LINKERFLAGS
+C_FLAGS := $(CPU) $(CSTD) $(DEBUG_INFO) $(BUILD) $(HAL_DRIVER) $(PROCESSOR_FAMILY) 
+CPP_FLAGS := $(CPU) $(CPPSTD) $(DEBUG_INFO) $(BUILD) $(HAL_DRIVER) $(PROCESSOR_FAMILY) 
+OTHER_FLAGS := $(OPTIMIZATION) -ffunction-sections -fdata-sections
+OTHER_CPP_FLAGS := -fno-exceptions -fno-rtti -fno-use-cxa-atexit
+OTHER_OTHER_FLAGS := -Wall -fstack-usage
+MORE_FLAGS := --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb $(CYLCOMATIC_COMPLEXITY)
+AS_FLAGS := $(CPU) $(DEBUG_INFO) $(BUILD)
+MORE_AS_FLAGS := -x assembler-with-cpp
+M_FLAGS := -MMD -MP -MF
+LD_FLAGS := $(CPU) $(ARCH) -Wl,--gc-sections
+MAP_FLAGS := --specs=nosys.specs -Wl,--print-memory-usage 
+PRINTF_FLOAT_FLAGS := -Wl,-u,_printf_float
+
+
+
+# Build rules
+.PHONY: all pre-build post-build clean flash flash-openocd flash-stm32prog
+
+all: post-build
+
+pre-build:
+	@$(PYTHON) "$(PRE_BUILD_SCRIPT)" "$(CURDIR)" "$(BOARD_NAME)" "$(BUILD_CONFIG)" "$(TARGET)" "$(PRODUCT_NAME)"
+
+$(OBJ_FILES): | pre-build
+
+post-build: $(TARGET).elf $(TARGET).hex $(TARGET).bin
+	@$(PYTHON) "$(POST_BUILD_SCRIPT)" "$(CURDIR)" "$(BOARD_NAME)" "$(BUILD_CONFIG)" "$(TARGET)" "$(PRODUCT_NAME)"
+
+# These Cube/Src files include C++ project headers and must be compiled as C++
+$(OBJ_DIR)/Nucleo-144-FrankenBeta/Cube/Src/main.o: ../Nucleo-144-FrankenBeta/Cube/Src/main.c
+	@mkdir -p "$(dir $@)" "$(dir $(call dep_from_obj,$@))" "$(dir $(call su_from_obj,$@))"
+	$(CXX) $< $(CPP_FLAGS) -c $(INCLUDES) $(OTHER_FLAGS) $(OTHER_CPP_FLAGS) $(OTHER_OTHER_FLAGS) $(M_FLAGS)"$(call dep_from_obj,$@)" -MT"$@" $(MORE_FLAGS) -o "$@"
+	@if [ -f "$(@:%.o=%.su)" ]; then mv "$(@:%.o=%.su)" "$(call su_from_obj,$@)"; fi
+
+$(OBJ_DIR)/Nucleo-144-FrankenBeta/Cube/Src/stm32f4xx_hal_msp.o: ../Nucleo-144-FrankenBeta/Cube/Src/stm32f4xx_hal_msp.c
+	@mkdir -p "$(dir $@)" "$(dir $(call dep_from_obj,$@))" "$(dir $(call su_from_obj,$@))"
+	$(CXX) $< $(CPP_FLAGS) -c $(INCLUDES) $(OTHER_FLAGS) $(OTHER_CPP_FLAGS) $(OTHER_OTHER_FLAGS) $(M_FLAGS)"$(call dep_from_obj,$@)" -MT"$@" $(MORE_FLAGS) -o "$@"
+	@if [ -f "$(@:%.o=%.su)" ]; then mv "$(@:%.o=%.su)" "$(call su_from_obj,$@)"; fi
+
+$(OBJ_DIR)/Nucleo-144-FrankenBeta/Cube/Src/stm32f4xx_it.o: ../Nucleo-144-FrankenBeta/Cube/Src/stm32f4xx_it.c
+	@mkdir -p "$(dir $@)" "$(dir $(call dep_from_obj,$@))" "$(dir $(call su_from_obj,$@))"
+	$(CXX) $< $(CPP_FLAGS) -c $(INCLUDES) $(OTHER_FLAGS) $(OTHER_CPP_FLAGS) $(OTHER_OTHER_FLAGS) $(M_FLAGS)"$(call dep_from_obj,$@)" -MT"$@" $(MORE_FLAGS) -o "$@"
+	@if [ -f "$(@:%.o=%.su)" ]; then mv "$(@:%.o=%.su)" "$(call su_from_obj,$@)"; fi
+
+$(OBJ_DIR)/Nucleo-144-FrankenBeta/Cube/Src/stm32f4xx_hal_timebase_TIM.o: ../Nucleo-144-FrankenBeta/Cube/Src/stm32f4xx_hal_timebase_TIM.c
+	@mkdir -p "$(dir $@)" "$(dir $(call dep_from_obj,$@))" "$(dir $(call su_from_obj,$@))"
+	$(CXX) $< $(CPP_FLAGS) -c $(INCLUDES) $(OTHER_FLAGS) $(OTHER_CPP_FLAGS) $(OTHER_OTHER_FLAGS) $(M_FLAGS)"$(call dep_from_obj,$@)" -MT"$@" $(MORE_FLAGS) -o "$@"
+	@if [ -f "$(@:%.o=%.su)" ]; then mv "$(@:%.o=%.su)" "$(call su_from_obj,$@)"; fi
+
+# TODO (tech debt): stm32f4xx_hal_i2c.c was modified to call DelayTimer::delay_us() directly,
+# requiring C++ compilation. Future work: remove C++ dependency by creating a C interface
+# function (e.g., extern "C" void delay_us(uint32_t)) in delayTimer.h and calling that instead,
+# so all STM32 HAL driver files can be compiled as plain C again.
+$(OBJ_DIR)/Nucleo-144-FrankenBeta/Cube/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c.o: ../Nucleo-144-FrankenBeta/Cube/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c.c
+	@mkdir -p "$(dir $@)" "$(dir $(call dep_from_obj,$@))" "$(dir $(call su_from_obj,$@))"
+	$(CXX) $< $(CPP_FLAGS) -c $(INCLUDES) $(OTHER_FLAGS) $(OTHER_CPP_FLAGS) $(OTHER_OTHER_FLAGS) $(M_FLAGS)"$(call dep_from_obj,$@)" -MT"$@" $(MORE_FLAGS) -o "$@"
+	@if [ -f "$(@:%.o=%.su)" ]; then mv "$(@:%.o=%.su)" "$(call su_from_obj,$@)"; fi
+
+$(OBJ_DIR)/%.o: ../%.c
+	@mkdir -p "$(dir $@)" "$(dir $(call dep_from_obj,$@))" "$(dir $(call su_from_obj,$@))"
+	$(CC) $< $(C_FLAGS) -c $(INCLUDES) $(OTHER_FLAGS) $(OTHER_OTHER_FLAGS) $(M_FLAGS)"$(call dep_from_obj,$@)" -MT"$@" $(MORE_FLAGS) -o "$@"
+	@if [ -f "$(@:%.o=%.su)" ]; then mv "$(@:%.o=%.su)" "$(call su_from_obj,$@)"; fi
+
+$(OBJ_DIR)/%.o: ../%.cpp
+	@mkdir -p "$(dir $@)" "$(dir $(call dep_from_obj,$@))" "$(dir $(call su_from_obj,$@))"
+	$(CXX) $< $(CPP_FLAGS) -c $(INCLUDES) $(OTHER_FLAGS) $(OTHER_CPP_FLAGS) $(OTHER_OTHER_FLAGS) $(M_FLAGS)"$(call dep_from_obj,$@)" -MT"$@" $(MORE_FLAGS) -o "$@"
+	@if [ -f "$(@:%.o=%.su)" ]; then mv "$(@:%.o=%.su)" "$(call su_from_obj,$@)"; fi
+
+$(OBJ_DIR)/%.o: ../%.s
+	@mkdir -p "$(dir $@)" "$(dir $(call dep_from_obj,$@))" "$(dir $(call su_from_obj,$@))"
+	$(AS) $(AS_FLAGS) -c $(MORE_AS_FLAGS) $(M_FLAGS)	"$(call dep_from_obj,$@)" -MT"$@" $(MORE_FLAGS) -o "$@" "$<"
+	@if [ -f "$(@:%.o=%.su)" ]; then mv "$(@:%.o=%.su)" "$(call su_from_obj,$@)"; fi
+
+$(TARGET).elf $(TARGET).map: $(OBJ_FILES)
+	$(LD) -o "$@" $(OBJ_FILES) $(CPU) -T"$(LDSCRIPT)" $(MAP_FLAGS) -Wl,-Map="$(@:%.elf=%.map)" -Wl,--gc-sections -static $(MORE_FLAGS) $(PRINTF_FLOAT_FLAGS) -Wl,--start-group -lc -lm -lstdc++ -lsupc++ -Wl,--end-group
+
+$(TARGET).hex: pre-build $(TARGET).elf
+	$(OBJCOPY) -O ihex "$(TARGET).elf" "$@"
+	
+$(TARGET).bin: pre-build $(TARGET).elf
+	$(OBJCOPY) -O binary "$(TARGET).elf" "$@"
+
+-include $(DEP_FILES)
+
+# Source trees where legacy/generated artifacts can appear
+CLEAN_SOURCE_DIRS := $(sort $(ROOT_DIRS) $(SOURCE_DIRS) $(STM32_HAL_DIR) $(CMSIS_DIR))
+
+clean:
+	@for d in "$(OBJ_DIR)" "$(DEP_DIR)" "$(SU_DIR)"; do \
+		if [ -d "$$d" ]; then \
+			find "$$d" -type f \( -name "*.o" -o -name "*.d" -o -name "*.su" \) -delete; \
+			find "$$d" -type d -empty -delete; \
+		fi; \
+	done
+	@for d in $(CLEAN_SOURCE_DIRS); do \
+		if [ -d "$$d" ]; then \
+			find "$$d" -type f \( -name "*.o" -o -name "*.d" -o -name "*.su" \) -delete; \
+		fi; \
+	done
+	rm -f *.elf *.hex *.bin *.map
+# 	remove object files
+
+flash: $(TARGET).hex
+	# Flash using st-flash (install with: brew install stlink)
+	st-flash --connect-under-reset --format ihex write $(TARGET).hex
+
+# Alternative flash methods:
+flash-openocd: $(TARGET).hex
+	openocd -f interface/stlink.cfg -f target/stm32f4x.cfg -c "reset_config none" -c "program $(TARGET).hex verify reset exit"
+
+flash-stm32prog: $(TARGET).hex
+	STM32_Programmer_CLI -c port=SWD -w $(TARGET).hex -v -rst
+
+# Custom functions
+
+get_dirs_from_dirspec  = $(wildcard $1)
+
+# TODO: include files with list of source and header??

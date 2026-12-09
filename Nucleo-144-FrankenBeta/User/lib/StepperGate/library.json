@@ -1,0 +1,11 @@
+{
+    "name": "StepperGate",
+    "build": {
+      "includeDir": ".",
+      "flags": [
+        "-I inc",
+        "-I extra",
+        "-I drivers"
+      ]
+    }
+  }

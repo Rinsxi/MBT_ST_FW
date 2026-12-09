@@ -1,0 +1,56 @@
+# Mirror of the CI runner, so a build that passes here passes there.
+#
+# CI runs on the arm64 self-hosted fleet (Debian) provisioned by bwroast's
+# terraform/gcp/core/ce/startup-img-runner.sh, which bakes in the Arm GNU
+# Toolchain at the version pinned in that repo's variables.tf. The two pins
+# must move together: bump ARM_GNU_TOOLCHAIN_VERSION here and
+# arm_gnu_toolchain_version there in the same change, or a build that is green
+# locally can still fail on the runner.
+#
+# The point of building in a container at all is the FILESYSTEM, not the
+# compiler. macOS is case-insensitive, so `#include "TempSensor.h"` happily
+# opens tempSensor.h on a developer's machine and stops the build on Linux.
+# See runContainer.sh -- it deliberately does not bind-mount the work tree.
+#
+# Built and run with podman (Tools/podman/buildCotainer.sh). Nothing here is
+# podman-specific -- it is a plain OCI build -- but the scripts alongside it
+# call podman, so keep them in step if that ever changes.
+FROM debian:trixie-slim
+
+# Release as it appears in the DOWNLOAD PATH (lowercase "rel"), which is not
+# how the compiler prints itself: 15.2.rel1 here is "Arm GNU Toolchain
+# 15.2.Rel1" in --version and 15.2.1 to -dumpversion. Check a bump resolves
+# before committing it -- the URL scheme is not stable across releases:
+#   curl -fsI https://developer.arm.com/-/media/Files/downloads/gnu/<ver>/binrel/arm-gnu-toolchain-<ver>-<arch>-arm-none-eabi.tar.xz
+ARG ARM_GNU_TOOLCHAIN_VERSION=15.2.rel1
+
+# Not Debian's gcc-arm-none-eabi: that is a C compiler with newlib, and trixie
+# ships no arm-none-eabi g++ with a matching target libstdc++ -- which this
+# firmware needs, being C++ (-std=gnu++20) linked against -lstdc++ -lsupc++.
+# Arm's release carries gcc, g++ and newlib-nano together.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      make git python3 curl xz-utils ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set by the builder (podman/buildah and BuildKit both provide it): amd64 or
+# arm64. This is the HOST arch of the toolchain
+# binaries; the TARGET is arm-none-eabi either way, so the firmware produced is
+# identical. Building on Apple Silicon picks arm64 and runs natively, which is
+# also what CI runs -- no emulation.
+ARG TARGETARCH
+RUN set -eux; \
+    case "$TARGETARCH" in \
+      arm64) host=aarch64 ;; \
+      amd64) host=x86_64  ;; \
+      *) echo "unsupported TARGETARCH=$TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    pkg="arm-gnu-toolchain-${ARM_GNU_TOOLCHAIN_VERSION}-${host}-arm-none-eabi"; \
+    curl -sSfL -o /tmp/toolchain.tar.xz \
+      "https://developer.arm.com/-/media/Files/downloads/gnu/${ARM_GNU_TOOLCHAIN_VERSION}/binrel/${pkg}.tar.xz"; \
+    tar -C /tmp -xJf /tmp/toolchain.tar.xz; \
+    mv "/tmp/${pkg}" /usr/local/arm-none-eabi; \
+    rm -f /tmp/toolchain.tar.xz; \
+    for b in /usr/local/arm-none-eabi/bin/arm-none-eabi-*; do ln -sf "$b" /usr/local/bin/; done; \
+    arm-none-eabi-gcc --version | head -1
+
+WORKDIR /work

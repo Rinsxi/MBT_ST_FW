@@ -1,0 +1,8 @@
+Loop,Enum,Sensor,Type,Kp,Ki,Kd,Notes
+Air controller,PID::AIR_CONTROLLER,Heater outlet,PROPORTIONAL,4000,50,3000,Kd is 0 on models P2 P3 and P4. Every other model including the default uses 3000.
+Inlet / blower limiter,PID::BLOWER_LIMITER,Blower inlet,PROPORTIONAL,10000,50,10000,_inletPID is this same object. PID::INLET_CONTROLLER equals PID::BLOWER_LIMITER.
+Roast limiter,PID::ROAST_LIMITER,Roast temp sensor,PROPORTIONAL,500000,500,0,Feedforward starts at 0. roastFeedForwardDefaultKff is 2000000 and look-ahead is 30 s but roastFeedForwardEnable() returns false so those values are not loaded at startup.
+CAT (unused constant),,,,1000,50,1000,CAT_PID_* remains in constants.h and is not wired to a constructed loop.
+AUX (unused constant),,,,40000,1000,20000,AUX_PID_* remains in constants.h and is not wired to a constructed loop. AUX_PID_ROAST_Kp is 5000.
+,,,,,,,
+Scale,,,,,,In doPid() the Kp Ki and Kd integers are divided by _kFactor (1000). Temperature error is scaled by _ioScaleFactor (10) so one count of Kp is 0.01 PWM-unit per degree C.,

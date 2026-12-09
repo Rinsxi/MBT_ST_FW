@@ -1,0 +1,14 @@
+{
+    "name": "LogItem",
+    "build": {
+      "includeDir": ".",
+      "flags": [
+        "-I inc",
+        "-I /Users/pierre.baudin/.platformio/packages/toolchain-gccarmnoneeabi@1.70201.0/arm-none-eabi/include/c++/7.2.1",
+        "-I /Users/pierre.baudin/.platformio/packages/toolchain-gccarmnoneeabi@1.70201.0/arm-none-eabi/include/c++/7.2.1/arm-none-eabi",
+        "-I /Users/pierre.baudin/.platformio/packages/toolchain-gccarmnoneeabi@1.70201.0/lib/gcc/arm-none-eabi/7.2.1/include",
+        "-I /Users/pierre.baudin/.platformio/packages/toolchain-gccarmnoneeabi@1.70201.0/lib/gcc/arm-none-eabi/7.2.1/include-fixed",
+        "-I /Users/pierre.baudin/.platformio/packages/toolchain-gccarmnoneeabi@1.70201.0/arm-none-eabi/include"
+      ]
+    }
+  }
