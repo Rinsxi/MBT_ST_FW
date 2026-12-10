@@ -56,12 +56,8 @@ DigitalOutput::DigitalOutput(
   {
     g_sysMon->printf("DigitalOutput: no valid Name found\r");
   }
-  // Set output to unasserted state
   if(_gpioPort)
   {
-    HAL_GPIO_WritePin(_gpioPort, _gpioPin, 
-        _activeHigh ? GPIO_PIN_RESET : GPIO_PIN_SET);
-
     _configurePin();
   }
 }
@@ -107,9 +103,14 @@ void DigitalOutput::reset() {
 void
 DigitalOutput::_configurePin(){
   GPIO_InitTypeDef GPIO_InitStruct;
-  // Set the pin default value first
-  disable();  // Set to the disabled state
   if(_gpioPort){
+    // Write the final level before the pin is an output so a pin that is
+    // already driving does not pass through the opposite state.
+    if(_initialState){
+      this->enable();
+    }else{
+      this->disable();
+    }
 
     GPIO_InitStruct.Pin = _gpioPin;
 
@@ -123,13 +124,6 @@ DigitalOutput::_configurePin(){
 
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-
-    // Set the initial state before we enable the output
-    if(_initialState){
-      this->enable();
-    }else{
-      this->disable();
-    }
 
     HAL_GPIO_Init(_gpioPort, &GPIO_InitStruct);
   }

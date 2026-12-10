@@ -38,7 +38,6 @@
 /* USER CODE BEGIN 0 */
 
 #include "interruptLog.h"
-#include "stallMonitor.h"
 
 /* USER CODE END 0 */
 

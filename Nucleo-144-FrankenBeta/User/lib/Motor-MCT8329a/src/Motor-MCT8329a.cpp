@@ -513,8 +513,10 @@ void MCT8329a_BldcDriver::configurePins(){
   }
   //set high
 
-  // configure drvOff pin
+  // configure drvOff pin. Level is set before the mode change so the
+  // gate driver stays off while the pin is reconfigured.
   if(_controlPins.drvOff.port){
+    HAL_GPIO_WritePin(_controlPins.drvOff.port,_controlPins.drvOff.pin , GPIO_PIN_SET);
     GPIO_InitStruct.Pin = _controlPins.drvOff.pin;
     GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
     GPIO_InitStruct.Pull = GPIO_NOPULL;
@@ -539,10 +541,16 @@ void MCT8329a_BldcDriver::configurePins(){
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
     HAL_GPIO_Init(_controlPins.dir.port, &GPIO_InitStruct);
   }
-  HAL_GPIO_WritePin(_controlPins.wake.port,_controlPins.wake.pin , GPIO_PIN_SET);
-  HAL_GPIO_WritePin(_controlPins.drvOff.port,_controlPins.drvOff.pin , GPIO_PIN_SET);
-  // HAL_GPIO_WritePin(_controlPins.dir.port,_controlPins.dir.pin , GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(_controlPins.dir.port,_controlPins.dir.pin , GPIO_PIN_SET);
+  if(_controlPins.drvOff.port){
+    HAL_GPIO_WritePin(_controlPins.drvOff.port,_controlPins.drvOff.pin , GPIO_PIN_SET);
+  }
+  // The wake pin is the PWM speed input. Driving it high commands full speed.
+  if(!_hwPwm && _controlPins.wake.port){
+    HAL_GPIO_WritePin(_controlPins.wake.port,_controlPins.wake.pin , GPIO_PIN_SET);
+  }
+  if(_controlPins.dir.port){
+    HAL_GPIO_WritePin(_controlPins.dir.port,_controlPins.dir.pin , GPIO_PIN_SET);
+  }
 
   
 }
@@ -687,10 +695,13 @@ void MCT8329a_BldcDriver::setSpeed(uint32_t percent10x){
   }
 
   if(_hwPwm){
-    uint32_t dutyCycle = ((_maxSpeedPct10x - _minSpeedPct10x) * percent10x) / 1000 + _minSpeedPct10x;
-    if( dutyCycle > _clampDutyCyclePct10x )
-    {
-      dutyCycle = _clampDutyCyclePct10x;
+    uint32_t dutyCycle = 0;
+    if( percent10x != 0 ){
+      dutyCycle = ((_maxSpeedPct10x - _minSpeedPct10x) * percent10x) / 1000 + _minSpeedPct10x;
+      if( dutyCycle > _clampDutyCyclePct10x )
+      {
+        dutyCycle = _clampDutyCyclePct10x;
+      }
     }
     _hwPwm->setDutyCycle(float(dutyCycle));
   }
@@ -730,9 +741,7 @@ void MCT8329a_BldcDriver::chip_sleep()
 }
 void MCT8329a_BldcDriver::chip_wake()
 {
-  /* deaasert drvoff pin */
-  HAL_GPIO_WritePin(_controlPins.drvOff.port,_controlPins.drvOff.pin , GPIO_PIN_RESET);
-
+  // DRVOFF stays asserted until setSpeed() is given a non-zero speed.
   if( _hwPwm ){
     _hwPwm->start();
   }
@@ -1184,12 +1193,12 @@ BodineMotor::BodineMotor(const char * name, I2CBus *I2C_bus_handle, PinList cont
   pin_config2 |= newAddress;
 
   applySettings();
-   
-  // setSpeed(0);
+
   setMinSpeedPct10x( MinSpeedPct10x);
   setMaxSpeedPct10x( MaxSpeedPct10x);
   setClampDutyCyclePct10x( ClampDutyCyclePct10x);
   _triggerOut   = TriggerOut;   // comment out to turn off
+  setSpeed(0);
 };
 
 CoolerMotor::CoolerMotor(const char * name, I2CBus *I2C_bus_handle, PinList controlPins, uint16_t i2cAddr, HwPwm * pwm, I2cMultiplexer::Channel muxChannel)
@@ -1247,6 +1256,7 @@ CoolerMotor::CoolerMotor(const char * name, I2CBus *I2C_bus_handle, PinList cont
   setMaxSpeedPct10x( MaxSpeedPct10x);
   setClampDutyCyclePct10x( ClampDutyCyclePct10x);
   _triggerOut   = TriggerOut;   // comment out to turn off
+  setSpeed(0);
 };
 //   
 //

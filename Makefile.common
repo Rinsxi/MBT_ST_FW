@@ -51,9 +51,18 @@ $(foreach dir,$(SOURCE_DIRS),\
     $(eval CPP_SOURCES += $(wildcard $(dir)/*.cpp))\
 )
 
-# Exclude archived sources from compilation
+# Exclude archived sources from compilation. A same-named copy under
+# User/source stays archived too; the build already skips User/archive.
 ARCHIVE_DIR := $(SHARED_FOLDER)/User/archive
 CPP_SOURCES := $(filter-out $(ARCHIVE_DIR)/%.cpp,$(CPP_SOURCES))
+CPP_SOURCES := $(foreach src,$(CPP_SOURCES),$(if $(wildcard $(ARCHIVE_DIR)/$(notdir $(src))),,$(src)))
+
+# Sample sketches under a library are not part of the firmware image.
+# filter-out allows only one % wildcard, so match the directory textually.
+CPP_SOURCES := $(foreach src,$(CPP_SOURCES),$(if $(findstring /examples/,$(src)),,$(src)))
+
+# Notes that share the source directory but are not translation units.
+CPP_SOURCES := $(filter-out %/vector.cpp %/tachCounterTemplate.cpp,$(CPP_SOURCES))
 
 # Manually add CPP sources here
 # $(info The value of CPP_SOURCES is: $(CPP_SOURCES))

@@ -24,7 +24,6 @@
 #include "stmGpio.h"
 #include "systemMonitor.h"
 #include "interruptLog.h"
-#include "stallMonitor.h"
 #include "modbus.h"
 #include "motor.h"
 #include "mainBlower.h"
@@ -234,11 +233,13 @@ Kiosk::Kiosk(Config *config)
   // Hardware configuration set, any new "early" code in the constructors
   // goes here
 
-  //ensure BLDCs don't drive on startup
-  _mainBlowerDrvOff        = new DigitalOutput(GPIO::MB_DRVOFF_GPIO);
-  _exhaustDrvOff           = new DigitalOutput(GPIO::EB1_DRVOFF_GPIO);
-  _mainBlowerDrvOff->set(); 
-  _exhaustDrvOff->set();    
+  // DRVOFF high keeps the MCT8329 gate drivers off. Construct them
+  // already asserted so the pin does not pass through the on state.
+  _mainBlowerDrvOff        = new DigitalOutput(GPIO::MB_DRVOFF_GPIO, true, true);
+  _exhaustDrvOff           = new DigitalOutput(GPIO::EB1_DRVOFF_GPIO, true, true);
+  {
+    DigitalOutput exhaustTwoDrvOff(GPIO::EB2_DRVOFF_GPIO, true, true);
+  }    
 
   //SubStateMachines
   _ST_Reset       =  new  ST_RESET_StateMachine(       &_eventRingBuffer,  this);
@@ -468,7 +469,8 @@ Kiosk::Kiosk(Config *config)
     _mainBlowerPins.nFault = {StmGpio::port(GPIO::MB_FAULTn_GPIO), StmGpio::pin(GPIO::MB_FAULTn_GPIO)};
     _mainBlowerPins.dir    = {StmGpio::port(GPIO::MB_DIR_GPIO),    StmGpio::pin(GPIO::MB_DIR_GPIO)};
 
-    _hwPwm[HwPwm::MAIN_BLOWER] = new HwPwm(HwPwm::MAIN_BLOWER, g_halHandles->tim3PwmHandle, TIM_CHANNEL_4, TIM3_PWM_PERIOD, 2, 1000 );
+    // invert is false: TIM3 blower channels are active-high.
+    _hwPwm[HwPwm::MAIN_BLOWER] = new HwPwm(HwPwm::MAIN_BLOWER, g_halHandles->tim3PwmHandle, TIM_CHANNEL_4, TIM3_PWM_PERIOD, 2, 1000, false );
     HAL_Delay(50);
     _mainBlowerBldcDriver  = new BodineMotor("mainBlowerDrvr",_i2c2, _mainBlowerPins, 0x61, _hwPwm[HwPwm::MAIN_BLOWER]);
     _bldcMotorList[static_cast<unsigned int>(Cmd::Motors::MAIN_BLOWER)] = _mainBlowerBldcDriver;
@@ -517,7 +519,7 @@ Kiosk::Kiosk(Config *config)
         case Config::MAIN_BD_C1:
         default:
           g_sysMon->printf("RevC Delta Fan PWM enabled");
-          _hwPwm[HwPwm::COOLER_BLOWER_ALT]  = new HwPwm(HwPwm::COOLER_BLOWER_ALT, g_halHandles->tim3PwmHandle, TIM_CHANNEL_3, TIM3_PWM_PERIOD, 0, 1000); 
+          _hwPwm[HwPwm::COOLER_BLOWER_ALT]  = new HwPwm(HwPwm::COOLER_BLOWER_ALT, g_halHandles->tim3PwmHandle, TIM_CHANNEL_3, TIM3_PWM_PERIOD, 0, 1000, false); 
           GPIO_InitTypeDef GPIO_InitStruct = {0};
           GPIO_InitStruct.Pin = StmGpio::pin(GPIO::EB2_PWM_TIM3_CH3);
           GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
@@ -543,7 +545,7 @@ Kiosk::Kiosk(Config *config)
       _coolerBlowerPins.nFault = {StmGpio::port(GPIO::EB1_FAULTn_GPIO ), StmGpio::pin(GPIO::EB1_FAULTn_GPIO )};
       _coolerBlowerPins.dir    = {StmGpio::port(GPIO::EB1_DIR_GPIO    ), StmGpio::pin(GPIO::EB1_DIR_GPIO    )};
 
-      _hwPwm[HwPwm::COOLER_BLOWER]  = new HwPwm(HwPwm::COOLER_BLOWER, g_halHandles->tim3PwmHandle, TIM_CHANNEL_1, TIM3_PWM_PERIOD, 2, 1000); 
+      _hwPwm[HwPwm::COOLER_BLOWER]  = new HwPwm(HwPwm::COOLER_BLOWER, g_halHandles->tim3PwmHandle, TIM_CHANNEL_1, TIM3_PWM_PERIOD, 2, 1000, false); 
       HAL_Delay(50);
       _coolerBldc    = new CoolerMotor("exhstBlwr1Drvr", _i2c2, _coolerBlowerPins,0x60, _hwPwm[HwPwm::COOLER_BLOWER], I2cMultiplexer::Channel::CHANNEL_0);
       _bldcMotorList[static_cast<unsigned int>(Cmd::Motors::EXHAUST_BLOWER_ONE)] = _coolerBldc;
@@ -561,7 +563,7 @@ Kiosk::Kiosk(Config *config)
         _coolerBlowerTwoPins.nFault = {StmGpio::port(GPIO::EB2_FAULTn_GPIO ), StmGpio::pin(GPIO::EB2_FAULTn_GPIO )};
         _coolerBlowerTwoPins.dir    = {StmGpio::port(GPIO::EB2_DIR_GPIO    ), StmGpio::pin(GPIO::EB2_DIR_GPIO    )};
 
-        _hwPwm[HwPwm::COOLER_BLOWER_ALT]  = new HwPwm(HwPwm::COOLER_BLOWER_ALT, g_halHandles->tim3PwmHandle, TIM_CHANNEL_3, TIM3_PWM_PERIOD, 2, 1000); 
+        _hwPwm[HwPwm::COOLER_BLOWER_ALT]  = new HwPwm(HwPwm::COOLER_BLOWER_ALT, g_halHandles->tim3PwmHandle, TIM_CHANNEL_3, TIM3_PWM_PERIOD, 2, 1000, false); 
         HAL_Delay(50);
         _coolerBldcTwo    = new CoolerMotor("exhstBlwr2Drvr", _i2c2, _coolerBlowerTwoPins, 0x62, _hwPwm[HwPwm::COOLER_BLOWER_ALT], I2cMultiplexer::Channel::CHANNEL_1);
         _bldcMotorList[static_cast<unsigned int>(Cmd::Motors::EXHAUST_BLOWER_TWO)] = _coolerBldcTwo;
@@ -960,14 +962,14 @@ Kiosk::Kiosk(Config *config)
     uint32_t period = 0;
     switch (Constants::drumAgitatorISenseVal(Config::id())){
       case int(DrumAgitatorStepper::ISense::R_30_mOhm):
-        // 1/64 microstep. Half the old 1/32 period so shaft speed is unchanged.
-        period = 3308;
+        // 1/128 microstep. Half the old 1/64 period so shaft speed is unchanged.
+        period = 1654;
         _drumAgitator = new DrumAgitatorStepper(_drumAgitatorDriver, DrumAgitatorStepper::ISense::R_30_mOhm, period);
         break;
 
       case int(DrumAgitatorStepper::ISense::R_100_mOhm):
-        // 1/128 microstep. Half the old 1/64 period so shaft speed is unchanged.
-        period = 1654;
+        // 1/256 microstep. Half the old 1/128 period so shaft speed is unchanged.
+        period = 827;
         _drumAgitator = new DrumAgitatorStepper(_drumAgitatorDriver, DrumAgitatorStepper::ISense::R_100_mOhm, period);
         break;
       default:
@@ -1297,11 +1299,10 @@ void Kiosk::confirmMCT8329aI2cAddresses(){
   DigitalOutput coolerDriverOneSleep = DigitalOutput(GPIO::EB1_PWM_TIM3_CH1);
   DigitalOutput coolerDriverTwoSleep = DigitalOutput(GPIO::EB2_PWM_TIM3_CH3);
 
-  DigitalOutput mainBlowerDrvOff      = DigitalOutput(GPIO::MB_DRVOFF_GPIO);
-  DigitalOutput coolerDriverOneDrvOff = DigitalOutput(GPIO::EB1_DRVOFF_GPIO);
-  DigitalOutput coolerDriverTwoDrvOff = DigitalOutput(GPIO::EB2_DRVOFF_GPIO);
-
-       mainBlowerDrvOff.set();
+  DigitalOutput mainBlowerDrvOff      = DigitalOutput(GPIO::MB_DRVOFF_GPIO, true, true);
+  DigitalOutput coolerDriverOneDrvOff = DigitalOutput(GPIO::EB1_DRVOFF_GPIO, true, true);
+  DigitalOutput coolerDriverTwoDrvOff = DigitalOutput(GPIO::EB2_DRVOFF_GPIO, true, true);
+  mainBlowerDrvOff.set();
   coolerDriverOneDrvOff.set();
   coolerDriverTwoDrvOff.set(); 
 

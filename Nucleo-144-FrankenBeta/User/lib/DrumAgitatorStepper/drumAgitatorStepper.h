@@ -75,7 +75,7 @@ private:
 
   DRV8711_StepperDriver * _motor_driver {nullptr};
 
-  DRV8711StepMode _stepMode       { DRV8711StepMode::MicroStep64 };
+  DRV8711StepMode _stepMode       { DRV8711StepMode::MicroStep128 };
 
   
   /* NEMA 23, 2.0 A maximum. DRV8711 IFS = 2.75 * TORQUE / (256 * ISGAIN * R).

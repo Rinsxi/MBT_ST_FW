@@ -31,6 +31,26 @@ MainBlower::MainBlower( BodineMotor * mbBodine, HwPwm *hwPwm) :
 Motor::Status MainBlower::setState(State newState, const bool log, const int speed )
 {
   int newSpeed = speed;
+
+  if( newState == Off && newSpeed <= 0 )
+  {
+    newSpeed = 0;
+  }
+  else if( newSpeed <= 0
+           && (newState == On || newState == Forward || newState == Reverse) )
+  {
+    // ON or a direction command with no speed is a request to run.
+    newSpeed = MIN_SPEED;
+  }
+  else if( newSpeed > MAX_SPEED )
+  {
+    newSpeed = MAX_SPEED;
+  }
+  else if( newSpeed > 0 && newSpeed < MIN_SPEED )
+  {
+    newSpeed = MIN_SPEED;
+  }
+
   bool updateState = (_state != newState);
 
   if( log ){
@@ -66,7 +86,11 @@ Motor::Status MainBlower::setSpeed(const int speed, bool log )
 {
   Motor::Status status = NotSupported;
 
-  if(speed < MIN_SPEED)
+  if(speed <= 0)
+  {
+    status = setState( Off, log, 0 );
+  }
+  else if(speed < MIN_SPEED)
   {
     status = setState( _state, log, MIN_SPEED );
   }
@@ -99,18 +123,22 @@ void MainBlower::pollTask()
   /* check if speed is at the requested speed */
   if(_mbBodine != nullptr)
   {
-    /* boundary check speed, if out of bounds correct it  */
-    if(_speed < MIN_SPEED)
-    {
-      _speed = MIN_SPEED;
-    }
+    /* A speed of 0 means stopped. Do not promote it to MIN_SPEED.
+       That runs during Reset, before Init, and spools the blower as soon
+       as the main loop starts. INIT starts the motor itself. */
     if(_speed > MAX_SPEED)
     {
       _speed = MAX_SPEED;
     }
+    else if(_speed > 0 && _speed < MIN_SPEED)
+    {
+      _speed = MIN_SPEED;
+    }
 
-    /* after boundary checking make sure the correct speed is set */
-    if( (_mbBodine->getLastSpeedCommand() != _speed) )
+    /* Do not push a 0 onto the driver. INIT commands the MCT8329 directly,
+       and a 0 here would stop that motor. */
+    if( _speed > 0
+        && (_mbBodine->getLastSpeedCommand() != _speed) )
     {
       EXTRA_LOG(_logging, "%s: Speed discrepancy detected! Requested %d, actual %i\r", name(), _speed, _mbBodine->getLastSpeedCommand() );
       /* speed is bound from 1 to 1000 */

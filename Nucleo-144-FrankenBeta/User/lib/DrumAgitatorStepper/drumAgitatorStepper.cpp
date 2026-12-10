@@ -10,8 +10,8 @@ DrumAgitatorStepper::DrumAgitatorStepper( DRV8711_StepperDriver * motor_driver, 
       case ISense::R_30_mOhm:
       {
         // _stepMode       = DRV8711StepMode::MicroStep256;
-        // 1/64 is one step finer than the previous 1/32 setting.
-        _stepMode       = DRV8711StepMode::MicroStep64;
+        // 1/128 is one step finer than the previous 1/64 setting.
+        _stepMode       = DRV8711StepMode::MicroStep128;
         // NEMA 23 at 2.0 A. Gain 40 makes 87% chop at 1.99 A on 30 mΩ.
         _currentPercent = FAST_MAX_PWR_PRCNT;
         _fastMaxPwrPercent = FAST_MAX_PWR_PRCNT;
@@ -26,8 +26,8 @@ DrumAgitatorStepper::DrumAgitatorStepper( DRV8711_StepperDriver * motor_driver, 
       }
       case ISense::R_100_mOhm:
       {
-        // One step finer than the previous 1/64 setting.
-        _stepMode       = DRV8711StepMode::MicroStep128;
+        // 1/256 is one step finer than the previous 1/128 setting.
+        _stepMode       = DRV8711StepMode::MicroStep256;
         // Gain 10 makes 73% chop at 2.00 A on 100 mΩ.
         _currentPercent = FAST_MAX_PWR_PRCNT_100_MOHM;
         _fastMaxPwrPercent = FAST_MAX_PWR_PRCNT_100_MOHM;

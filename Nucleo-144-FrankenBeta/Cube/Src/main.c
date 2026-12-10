@@ -127,6 +127,7 @@ void HAL_TIM_MspPostInit(TIM_HandleTypeDef *htim);
 /* USER CODE BEGIN PFP */
 /* Private function prototypes -----------------------------------------------*/
 static bool BoardHasHseCrystal(void);
+static void HoldBlowersOff(void);
 
 /* USER CODE END PFP */
 
@@ -170,6 +171,42 @@ static bool BoardHasHseCrystal(void)
   return rev >= Config::COMBO_BD_1;
 }
 
+// MCT8329 SPEED pins idle high when TIM3 CH1/CH3/CH4 are configured
+// active-low and the channel is still disabled. DRVOFF has a pulldown, so
+// that idle level is a full-speed command. Drive DRVOFF high and SPEED low
+// before any timer claims those pins.
+static void HoldBlowersOff(void)
+{
+  GPIO_InitTypeDef gpio = {0};
+
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
+  __HAL_RCC_GPIOC_CLK_ENABLE();
+  __HAL_RCC_GPIOF_CLK_ENABLE();
+
+  // PF2 main, PF3 exhaust 1, PF5 exhaust 2. High disables the gate driver.
+  HAL_GPIO_WritePin(GPIOF, GPIO_PIN_2 | GPIO_PIN_3 | GPIO_PIN_5, GPIO_PIN_SET);
+  gpio.Pin = GPIO_PIN_2 | GPIO_PIN_3 | GPIO_PIN_5;
+  gpio.Mode = GPIO_MODE_OUTPUT_PP;
+  gpio.Pull = GPIO_NOPULL;
+  gpio.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOF, &gpio);
+
+  // PA6 exhaust 1 (TIM3 CH1), PB1 main (TIM3 CH4), PC8 exhaust 2 (TIM3 CH3).
+  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_1, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_8, GPIO_PIN_RESET);
+
+  gpio.Pin = GPIO_PIN_6;
+  HAL_GPIO_Init(GPIOA, &gpio);
+
+  gpio.Pin = GPIO_PIN_1;
+  HAL_GPIO_Init(GPIOB, &gpio);
+
+  gpio.Pin = GPIO_PIN_8;
+  HAL_GPIO_Init(GPIOC, &gpio);
+}
+
 /* USER CODE END 0 */
 
 
@@ -191,6 +228,8 @@ int main(void)
 
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
   HAL_Init();
+
+  HoldBlowersOff();
 
   /* Configure the system clock */
   SystemClock_Config(BoardHasHseCrystal());
@@ -475,9 +514,12 @@ static void MX_TIM3_Init(void)
     Error_Handler();
   }
 
+  // Active-high, pulse 0. A disabled channel then idles low (0% speed).
+  // Blower HwPwm objects must be constructed with invert = false so a
+  // commanded duty still matches the pin.
   sConfigOC.OCMode = TIM_OCMODE_PWM1;
-  sConfigOC.Pulse = 1;
-  sConfigOC.OCPolarity = TIM_OCPOLARITY_LOW;
+  sConfigOC.Pulse = 0;
+  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
 
   sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
   if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
@@ -485,19 +527,16 @@ static void MX_TIM3_Init(void)
     Error_Handler();
   }
 
-  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
   if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_2) != HAL_OK)
   {
     Error_Handler();
   }
 
-  sConfigOC.OCPolarity = TIM_OCPOLARITY_LOW;
   if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_3) != HAL_OK)
   {
     Error_Handler();
   }
 
-  sConfigOC.OCPolarity = TIM_OCPOLARITY_LOW;
   if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_4) != HAL_OK)
   {
     Error_Handler();

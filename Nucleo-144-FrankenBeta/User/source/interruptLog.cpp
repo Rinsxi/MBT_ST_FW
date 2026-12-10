@@ -7,7 +7,17 @@
 #include "interruptLog.h"
 #include <stdio.h>
 #include <string.h>
-#include "mainStack.h"
+#include "systemMonitor.h"
+
+/* Stack boundaries come from the linker, and the two toolchains expose them
+   differently: IAR publishes the CSTACK block via __section_begin/__section_end,
+   GCC defines _sstack/_estack in STM32F429ZITX_FLASH.ld. */
+#if defined(__ICCARM__)
+  #pragma section = "CSTACK"
+#else
+extern uint32_t _estack;   // top of stack (initial SP)
+extern uint32_t _sstack;   // bottom of stack
+#endif
 
 
 InterruptLog::Record InterruptLog::_log[];  
@@ -66,8 +76,13 @@ void InterruptLog::printStackTrace(const char * str)
       pointer has not gone past the lower boundary (stack overflow).
   */
   // Stack grows downward on ARM: begin is the low address, end the initial SP.
-  _stackBegin = mainStackBottom();
-  _stackEnd   = mainStackTop();
+#if defined(__ICCARM__)
+  _stackBegin = (uint32_t)__section_begin("CSTACK");
+  _stackEnd   = (uint32_t)__section_end("CSTACK");
+#else
+  _stackBegin = (uint32_t)&_sstack;
+  _stackEnd   = (uint32_t)&_estack;
+#endif
   _stackPointer = __get_MSP();
 
   /*  aborting any queued uart messages as this takes priority */
@@ -118,5 +133,80 @@ void interruptLogPrintStackTrace(const char * str)
   if(g_interruptLog)
   {
     g_interruptLog->printStackTrace(str);
+  }
+}
+
+// Fires well inside the IWDG window (prescaler 256, reload 0xfff, ~32 s)
+// so the stack dump lands on the console before the reset.
+static constexpr uint32_t kStallMs = 5000;
+
+static volatile bool     stallArmed         = false;
+static volatile bool     stallLatched       = false;
+static volatile bool     stallReportPending = false;
+static volatile uint32_t stallTickMs        = 0;
+static volatile uint32_t stallLastFeedMs    = 0;
+static volatile uint32_t stallGapMs         = 0;
+static volatile uint32_t stallMsp           = 0;
+
+extern "C" void stallMonitorSysTick(uint32_t msp)
+{
+  stallTickMs++;
+
+  if (!stallArmed || stallLatched) {
+    return;
+  }
+
+  uint32_t const gap = stallTickMs - stallLastFeedMs;
+  if (gap < kStallMs) {
+    return;
+  }
+
+  // Latch before the dump. The dump blocks in this SysTick, and a second
+  // pass must not start another one.
+  stallLatched       = true;
+  stallGapMs         = gap;
+  stallMsp           = msp;
+  stallReportPending = true;
+
+  interruptLogPrintStackTrace("Main loop stall");
+}
+
+void StallMonitor::start()
+{
+  stallLastFeedMs    = stallTickMs;
+  stallGapMs         = 0;
+  stallMsp           = 0;
+  stallLatched       = false;
+  stallReportPending = false;
+  stallArmed         = true;
+}
+
+void StallMonitor::feed()
+{
+  stallLastFeedMs = stallTickMs;
+  // A feed means the loop is running again. Leave the report pending so
+  // logReport() can still announce the stall that just ended.
+  stallLatched = false;
+}
+
+void StallMonitor::stop()
+{
+  stallArmed         = false;
+  stallLatched       = false;
+  stallReportPending = false;
+}
+
+void StallMonitor::logReport()
+{
+  if (!stallReportPending) {
+    return;
+  }
+  stallReportPending = false;
+
+  if (g_sysMon != nullptr) {
+    g_sysMon->printf(MsgType::INFO,
+                     "StallMonitor: main loop did not feed for %lu ms, MSP 0x%08lx\r",
+                     static_cast<unsigned long>(stallGapMs),
+                     static_cast<unsigned long>(stallMsp));
   }
 }

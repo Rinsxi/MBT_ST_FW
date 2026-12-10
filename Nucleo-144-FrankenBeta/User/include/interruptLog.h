@@ -15,6 +15,19 @@
 /* extern interrupt log print stack trace for use in hal layer */
 extern "C" void interruptLogPrintStackTrace(const char * str);
 
+/* Main-loop stall watch. SysTick calls stallMonitorSysTick(); the loop calls
+   StallMonitor::feed(). A 5 s gap dumps the stack once, before the ~32 s
+   watchdog reset. */
+extern "C" void stallMonitorSysTick(uint32_t msp);
+
+class StallMonitor {
+public:
+  static void start();
+  static void feed();
+  static void stop();
+  static void logReport();
+};
+
 class InterruptLog {
 public:
   enum Interrupt {
